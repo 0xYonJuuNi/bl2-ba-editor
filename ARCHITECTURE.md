@@ -1,4 +1,8 @@
 # Architecture
+## CLI I/O
+
+The CLI uses filesystem paths for input and output. Standard-input and standard-output streaming modes are intentionally out of scope.
+
 
 ## Product boundary
 

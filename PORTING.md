@@ -1,4 +1,8 @@
 # Java-to-Rust Porting Plan
+## CLI I/O contract
+
+CLI commands read input from filesystem paths and write output to filesystem paths. Do not add stdin input or stdout output modes for conversion commands; keep path-based I/O as the supported interface.
+
 
 ## Scope and binding decisions
 
