@@ -28,12 +28,25 @@ pub fn read_entries<R: Read>(reader: &mut R) -> io::Result<Vec<ProfileEntry>> {
     let mut entries = Vec::new();
 
     for _ in 0..count {
+        let record_start = cursor.position() as usize;
         let mut marker = [0u8; 1];
         cursor.read_exact(&mut marker)?;
 
         if marker[0] == 0 {
+            // The Java reader counts this as a broken entry and consumes exactly
+            // six additional bytes. Preserve the complete seven-byte record.
             let mut skipped = [0u8; 6];
             cursor.read_exact(&mut skipped)?;
+            let record_end = cursor.position() as usize;
+            entries.push(ProfileEntry {
+                entry_type: 0,
+                id: 0,
+                offset: record_start as u64,
+                length: 6,
+                value: EntryValue::Binary(Vec::new()),
+                original_record: Some(data[record_start..record_end].to_vec()),
+                modified: false,
+            });
             continue;
         }
 
@@ -110,12 +123,15 @@ pub fn read_entries<R: Read>(reader: &mut R) -> io::Result<Vec<ProfileEntry>> {
         let mut separator = [0u8; 1];
         cursor.read_exact(&mut separator)?;
 
+        let record_end = cursor.position() as usize;
         entries.push(ProfileEntry {
             entry_type,
             id,
             offset,
             length,
             value,
+            original_record: Some(data[record_start..record_end].to_vec()),
+            modified: false,
         });
     }
 

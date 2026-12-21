@@ -2,13 +2,13 @@ use anyhow::{Result, ensure};
 
 pub fn decode(data: &[u8]) -> Result<i32> {
     ensure!(
-        data.len() % 3 == 0,
+        data.len().is_multiple_of(3),
         "Golden Keys data length must be divisible by 3"
     );
 
     let mut total = 0i32;
 
-    for record in data.chunks_exact(3) {
+    for record in data.as_chunks::<3>().0 {
         total += record[1] as i32 - record[2] as i32;
     }
 

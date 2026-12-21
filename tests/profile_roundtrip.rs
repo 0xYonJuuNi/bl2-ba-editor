@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use bo2_profile_editor::profile::{reader::read_entries, writer::write_entries};
+use bl2_profile_editor::profile::{reader::read_entries, writer::write_entries};
 
 #[test]
 fn profile_fixture_can_be_parsed() {
@@ -45,8 +45,8 @@ fn profile_fixture_is_byte_identical_after_roundtrip() {
     );
 }
 
-use bo2_profile_editor::profile::customizations::{CUSTOMIZATIONS_ENTRY_ID, ProfileCustomizations};
-use bo2_profile_editor::profile::entry::EntryValue;
+use bl2_profile_editor::profile::customizations::{CUSTOMIZATIONS_ENTRY_ID, ProfileCustomizations};
+use bl2_profile_editor::profile::entry::EntryValue;
 
 #[test]
 fn profile_fixture_contains_customizations() {

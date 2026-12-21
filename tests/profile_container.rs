@@ -1,4 +1,4 @@
-use bo2_profile_editor::profile::container::{compress_profile, decompress_profile};
+use bl2_profile_editor::profile::container::{compress_profile, decompress_profile};
 
 #[test]
 fn decompresses_original_java_fixture() {

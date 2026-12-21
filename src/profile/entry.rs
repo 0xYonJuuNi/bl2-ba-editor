@@ -60,6 +60,15 @@ pub struct ProfileEntry {
     pub offset: u64,
     pub length: u64,
     pub value: EntryValue,
+
+    /// Exact serialized record bytes, including marker, header, payload and separator.
+    /// `None` for entries created by the application.
+    #[serde(default)]
+    pub original_record: Option<Vec<u8>>,
+
+    /// Set whenever the semantic value is deliberately changed.
+    #[serde(default)]
+    pub modified: bool,
 }
 
 impl ProfileEntry {
@@ -70,6 +79,19 @@ impl ProfileEntry {
             offset: u64::MAX,
             length: u64::MAX,
             value,
+            original_record: None,
+            modified: true,
         }
+    }
+
+    /// Replace the value and mark this entry for re-serialization.
+    pub fn set_value(&mut self, value: EntryValue) {
+        self.value = value;
+        self.modified = true;
+    }
+
+    /// Mark an entry as modified after changing its value directly.
+    pub fn mark_modified(&mut self) {
+        self.modified = true;
     }
 }

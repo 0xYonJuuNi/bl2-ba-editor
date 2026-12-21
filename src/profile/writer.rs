@@ -20,6 +20,23 @@ pub fn write_entries<W: Write>(writer: &mut W, entries: &[ProfileEntry]) -> io::
     write_u32(writer, count)?;
 
     for entry in entries {
+        // Preserve the complete original record for every untouched entry,
+        // including malformed/zero-marker records that have no decoded value.
+        if !entry.modified
+            && let Some(original) = &entry.original_record
+        {
+            writer.write_all(original)?;
+            continue;
+        }
+
+        // A zero-marker record is opaque and must never be reconstructed.
+        if entry.entry_type == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Cannot modify or reconstruct an opaque zero-marker record",
+            ));
+        }
+
         writer.write_all(&[entry.entry_type])?;
         write_u32(writer, entry.id as u32)?;
         writer.write_all(&[entry.value.data_type().as_byte()])?;

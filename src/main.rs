@@ -7,7 +7,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 
-use bo2_profile_editor::profile::{
+use bl2_profile_editor::profile::{
     container::{compress_profile, decompress_profile},
     converter::ProfileDataConverter,
     data::ProfileData,
@@ -84,7 +84,7 @@ fn load_profile(
     path: &Path,
 ) -> Result<(
     Vec<u8>,
-    Vec<bo2_profile_editor::profile::entry::ProfileEntry>,
+    Vec<bl2_profile_editor::profile::entry::ProfileEntry>,
     ProfileData,
 )> {
     let compressed =
@@ -106,7 +106,7 @@ fn load_profile(
 fn save_profile(
     path: &Path,
     data: &ProfileData,
-    entries: &[bo2_profile_editor::profile::entry::ProfileEntry],
+    entries: &[bl2_profile_editor::profile::entry::ProfileEntry],
 ) -> Result<()> {
     let converter = ProfileDataConverter::new();
 
@@ -280,12 +280,12 @@ fn apply_value(mut data: ProfileData, name: &str, input: &str) -> Result<Profile
 
 fn set_command(
     path: &Path,
-    entries: &[bo2_profile_editor::profile::entry::ProfileEntry],
+    entries: &[bl2_profile_editor::profile::entry::ProfileEntry],
     original: ProfileData,
     assignments: &[String],
 ) -> Result<()> {
     ensure!(
-        assignments.len() % 2 == 0,
+        assignments.len().is_multiple_of(2),
         "Assignments must be TYPE VALUE pairs"
     );
 
@@ -307,7 +307,7 @@ fn set_command(
 
     let mut updated = original.clone();
 
-    for pair in expanded.chunks_exact(2) {
+    for pair in expanded.as_chunks::<2>().0 {
         let name = pair[0].to_ascii_uppercase();
         updated =
             apply_value(updated, &name, &pair[1]).with_context(|| format!("Cannot set {name}"))?;

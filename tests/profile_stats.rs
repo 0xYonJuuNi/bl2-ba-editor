@@ -1,4 +1,4 @@
-use bo2_profile_editor::profile::stats::{ProfileStats, decode, encode};
+use bl2_profile_editor::profile::stats::{ProfileStats, decode, encode};
 
 const MAX_ENCODED: &str =
     "29BKWJB4DDJBEHMN9ES5JP6S5Q8TT4QW29BKWJB4DDJBEHMN9ES5JP6S5Q8TT4QW29BKWJB4DDJBEHMN9ES5JP6S57";

@@ -114,7 +114,7 @@ fn get_entry(entries: &[ProfileEntry], id: i32) -> Result<&ProfileEntry> {
 
 fn set_entry(entries: &mut Vec<ProfileEntry>, id: i32, value: EntryValue) {
     if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
-        entry.value = value;
+        entry.set_value(value);
     } else {
         entries.push(ProfileEntry::new(id, value));
     }

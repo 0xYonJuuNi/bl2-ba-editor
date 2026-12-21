@@ -1,5 +1,5 @@
 [package]
-name = "bo2-profile-editor"
+name = "bl2-profile-editor"
 version = "0.1.0"
 edition = "2024"
 description = "Native Rust Borderlands 2 Profile Editor"
@@ -10,7 +10,7 @@ name = "bl2"
 path = "src/main.rs"
 
 [lib]
-name = "bo2_profile_editor"
+name = "bl2_profile_editor"
 path = "src/lib.rs"
 
 [dependencies]
