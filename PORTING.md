@@ -47,7 +47,7 @@ Do not require compressed-container byte identity when different valid compresso
 - [x] Preservation-related tests (`tests/entry_preservation.rs`)
 - [x] Profile/container/stat/customization/Golden Key tests
 - [x] Extract profile loading, value access, validation, and persistence into `src/app/profile.rs`
-- [ ] Implement conversion CLI
+- [x] Implement one-shot CLI commands for get/set, backup/undo, and compressed-LZO/binary conversion.\n- [ ] Implement conversion CLI
 - [ ] Implement backup and restore
 - [ ] Implement profile discovery, selection, and persisted configuration
 - [ ] Implement stash slots and conversion
@@ -229,6 +229,16 @@ Checklist:
 8. Bundle and implement asset database resolution/search.
 9. Implement item inspection, editing, and creation.
 10. Complete cross-platform integration tests, docs, and offline release builds.
+
+## Current implementation boundary
+
+The current Rust CLI is deliberately not represented as full Java feature parity.
+The following substantial Java capabilities remain unported: JSON/TABLE entry
+conversion, JSON_DATA/TABLE_DATA conversion, platform auto-detection and persisted
+profile selection, stash slot mapping, Gibbed codes, serial decoding/encoding,
+asset lookup, and item inspect/edit/create commands. Do not treat the project as
+feature-complete until these are implemented and verified against the Java
+reference and independent fixtures.
 
 ## Release gate
 
