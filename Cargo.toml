@@ -1,0 +1,26 @@
+[package]
+name = "bo2-profile-editor"
+version = "0.1.0"
+edition = "2024"
+description = "Native Rust Borderlands 2 Profile Editor"
+license = "MIT"
+
+[[bin]]
+name = "bl2"
+path = "src/main.rs"
+
+[lib]
+name = "bo2_profile_editor"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+directories = "6"
+lzokay = "2.0.1"
+sha1 = "0.11"
