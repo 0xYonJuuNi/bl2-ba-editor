@@ -17,9 +17,10 @@ subcommands; backup and restore are available as controls inside the editor.
 ## Interactive editor
 
 For example, `bl2 --file profile.bin` opens the distribution editor. Available badass
-tokens are shown in a bright yellow, high-contrast panel on the left, and the 14
-categories are shown on the right as larger bordered cards. The selected card has a
-blue background; the list scrolls when the terminal is too short to show every card.
+tokens are shown in a cyan-accented rounded panel without a background fill on the left,
+and the 14 categories are shown on the right as larger bordered cards. Cyan accents, muted
+separators, and a pastel-blue selected-card background provide a cohesive visual hierarchy;
+the list scrolls when the terminal is too short to show every card.
 
 - **Up/Down** selects a category (wrapping at either end).
 - **Left** refunds one token from the selected category.

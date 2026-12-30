@@ -1,0 +1,816 @@
+//! Interactive badass-token distribution editor rendered with Ratatui.
+//!
+//! [`InteractiveSession`] contains the editable state and is independent of the
+//! terminal. The terminal loop is a thin layer around that state so profile
+//! changes are only persisted by an explicit save operation.
+
+use std::{
+    io::{self, IsTerminal},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, ensure};
+use crossterm::{
+    cursor::{Hide, Show},
+    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
+    execute,
+    terminal::{
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
+        enable_raw_mode,
+    },
+};
+use ratatui::{
+    Frame, Terminal,
+    backend::{Backend, CrosstermBackend},
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::Line,
+    widgets::{Block, BorderType, Borders, Paragraph},
+};
+
+use crate::profile::{data::ProfileData, entry::ProfileEntry, stats::STAT_COUNT};
+
+use super::{
+    backup,
+    profile::{self, LoadedProfile, STAT_NAMES},
+};
+
+/// Editable state for one interactive profile session.
+#[derive(Debug)]
+pub struct InteractiveSession {
+    path: PathBuf,
+    entries: Vec<ProfileEntry>,
+    data: ProfileData,
+    selected: usize,
+    dirty: bool,
+    confirming_quit: bool,
+    message: Option<String>,
+}
+
+impl InteractiveSession {
+    /// Load a profile without changing its file.
+    pub fn load(path: &Path) -> Result<Self> {
+        let loaded = profile::load_profile(path)
+            .with_context(|| format!("Cannot load interactive profile: {}", path.display()))?;
+        Ok(Self::from_loaded(path, &loaded))
+    }
+
+    /// Create a session from an already loaded profile.
+    pub fn from_loaded(path: &Path, loaded: &LoadedProfile) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            entries: loaded.entries().to_vec(),
+            data: loaded.data().clone(),
+            selected: 0,
+            dirty: false,
+            confirming_quit: false,
+            message: None,
+        }
+    }
+
+    pub fn data(&self) -> &ProfileData {
+        &self.data
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
+    pub fn selected_name(&self) -> &'static str {
+        STAT_NAMES[self.selected]
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    pub fn is_confirming_quit(&self) -> bool {
+        self.confirming_quit
+    }
+
+    /// Request quitting, requiring confirmation when changes are unsaved.
+    ///
+    /// Returns true immediately for a clean session. For a dirty session, this
+    /// opens the save/discard/abort confirmation prompt and returns false.
+    pub fn request_quit(&mut self) -> bool {
+        if self.dirty {
+            self.confirming_quit = true;
+            self.message = None;
+            false
+        } else {
+            self.confirming_quit = false;
+            true
+        }
+    }
+
+    /// Cancel a pending quit and keep the editable session intact.
+    pub fn cancel_quit(&mut self) {
+        self.confirming_quit = false;
+        self.message = Some("Quit cancelled; unsaved changes retained.".to_string());
+    }
+
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    pub fn set_message(&mut self, message: impl Into<String>) {
+        self.message = Some(message.into());
+    }
+
+    /// Move selection down, wrapping at the end of the category list.
+    pub fn select_next(&mut self) {
+        self.selected = (self.selected + 1) % STAT_COUNT;
+        self.message = None;
+    }
+
+    /// Move selection up, wrapping at the beginning of the category list.
+    pub fn select_previous(&mut self) {
+        self.selected = if self.selected == 0 {
+            STAT_COUNT - 1
+        } else {
+            self.selected - 1
+        };
+        self.message = None;
+    }
+
+    /// Spend one available token on the selected category.
+    pub fn spend_token(&mut self) -> Result<()> {
+        self.data.add_bonus_tokens(self.selected, 1)?;
+        self.dirty = true;
+        self.message = Some(format!("Spent one token on {}.", self.selected_name()));
+        Ok(())
+    }
+
+    /// Refund one token from the selected category.
+    pub fn refund_token(&mut self) -> Result<()> {
+        self.data.remove_bonus_tokens(self.selected, 1)?;
+        self.dirty = true;
+        self.message = Some(format!("Refunded one token from {}.", self.selected_name()));
+        Ok(())
+    }
+
+    /// Write the current distribution to the profile file.
+    ///
+    /// The file is not touched by spending, refunding, or navigating.
+    pub fn save(&mut self) -> Result<()> {
+        profile::save_profile(&self.path, &self.data, &self.entries)
+            .with_context(|| format!("Cannot save profile: {}", self.path.display()))?;
+        self.dirty = false;
+        self.confirming_quit = false;
+        self.message = Some("Profile saved.".to_string());
+        Ok(())
+    }
+
+    /// Create a timestamped backup of the current on-disk profile.
+    ///
+    /// Backup deliberately does not save unsaved in-memory changes. The dirty
+    /// flag and the editable distribution are left untouched.
+    pub fn backup(&mut self) -> Result<PathBuf> {
+        let backup = backup::create_backup(&self.path)?;
+        self.message = Some(format!("Backup saved: {}", backup.display()));
+        Ok(backup)
+    }
+
+    /// Restore the newest timestamped backup and reload the session from disk.
+    ///
+    /// Restoring replaces the on-disk profile, so any unsaved in-memory changes
+    /// are discarded. A successful restore clears the dirty flag.
+    pub fn restore(&mut self) -> Result<PathBuf> {
+        let restored = backup::restore_newest(&self.path)?;
+        let loaded = profile::load_profile(&self.path)
+            .with_context(|| format!("Cannot reload restored profile: {}", self.path.display()))?;
+        self.entries = loaded.entries().to_vec();
+        self.data = loaded.data().clone();
+        self.dirty = false;
+        self.confirming_quit = false;
+        self.message = Some(format!(
+            "Restored from {}; unsaved changes discarded.",
+            restored.display()
+        ));
+        Ok(restored)
+    }
+}
+
+/// Run the interactive editor until the user quits.
+pub fn run(path: &Path) -> Result<()> {
+    ensure!(
+        io::stdin().is_terminal() && io::stdout().is_terminal(),
+        "Interactive mode requires a terminal"
+    );
+
+    let mut session = InteractiveSession::load(path)?;
+    let _terminal_guard = TerminalGuard::enter()?;
+    let backend = CrosstermBackend::new(io::stdout());
+    let mut terminal = Terminal::new(backend).context("Cannot initialize Ratatui terminal")?;
+    terminal
+        .clear()
+        .context("Cannot clear interactive terminal")?;
+    event_loop(&mut session, &mut terminal)
+}
+
+/// Restore the terminal even when rendering or input returns an error.
+struct TerminalGuard;
+
+impl TerminalGuard {
+    fn enter() -> Result<Self> {
+        enable_raw_mode().context("Cannot enable terminal raw mode")?;
+        let guard = Self;
+
+        if let Err(error) = execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            Hide,
+            Clear(ClearType::All)
+        ) {
+            drop(guard);
+            return Err(error).context("Cannot initialize interactive terminal");
+        }
+
+        Ok(guard)
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), Show, LeaveAlternateScreen);
+    }
+}
+
+fn event_loop<B: Backend>(
+    session: &mut InteractiveSession,
+    terminal: &mut Terminal<B>,
+) -> Result<()> {
+    terminal
+        .draw(|frame| draw(frame, session))
+        .context("Cannot render interactive display")?;
+
+    loop {
+        if !event::poll(Duration::from_millis(200)).context("Cannot poll terminal input")? {
+            continue;
+        }
+
+        let quit = match event::read().context("Cannot read terminal input")? {
+            Event::Key(key) if key.kind != KeyEventKind::Release => handle_key(session, key),
+            Event::Resize(_, _) => false,
+            _ => false,
+        };
+        if quit {
+            return Ok(());
+        }
+
+        terminal
+            .draw(|frame| draw(frame, session))
+            .context("Cannot render interactive display")?;
+    }
+}
+
+/// Handle one key and return true when the session should exit.
+fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
+    if session.is_confirming_quit() {
+        return match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => match session.save() {
+                Ok(()) => true,
+                Err(error) => {
+                    session.set_message(format!("Save failed: {error:#}"));
+                    false
+                }
+            },
+            KeyCode::Char('n') | KeyCode::Char('N') => true,
+            KeyCode::Char('a') | KeyCode::Char('A') | KeyCode::Esc => {
+                session.cancel_quit();
+                false
+            }
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => true,
+            _ => false,
+        };
+    }
+
+    match key.code {
+        KeyCode::Up | KeyCode::Char('k') => session.select_previous(),
+        KeyCode::Down | KeyCode::Char('j') => session.select_next(),
+        KeyCode::Left | KeyCode::Char('h') => {
+            if let Err(error) = session.refund_token() {
+                session.set_message(format!("Cannot refund token: {error:#}"));
+            }
+        }
+        KeyCode::Right | KeyCode::Char('l') => {
+            if let Err(error) = session.spend_token() {
+                session.set_message(format!("Cannot spend token: {error:#}"));
+            }
+        }
+        KeyCode::Char('b') | KeyCode::Char('B') => {
+            if let Err(error) = session.backup() {
+                session.set_message(format!("Backup failed: {error:#}"));
+            }
+        }
+        KeyCode::Char('u') | KeyCode::Char('U') => {
+            if let Err(error) = session.restore() {
+                session.set_message(format!("Restore failed: {error:#}"));
+            }
+        }
+        KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::F(2) | KeyCode::Enter => {
+            if let Err(error) = session.save() {
+                session.set_message(format!("Save failed: {error:#}"));
+            }
+        }
+        KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => {
+            return session.request_quit();
+        }
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            return session.request_quit();
+        }
+        _ => {}
+    }
+
+    false
+}
+
+const CATEGORY_CARD_HEIGHT: u16 = 3;
+const TOKEN_FOREGROUND: Color = Color::Cyan;
+const MUTED_TEXT: Color = Color::Gray;
+const SELECTED_BACKGROUND: Color = Color::Rgb(173, 216, 230);
+const SELECTED_FOREGROUND: Color = Color::Rgb(25, 45, 65);
+
+fn draw(frame: &mut Frame, session: &InteractiveSession) {
+    let area = frame.area();
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(3),
+            Constraint::Length(4),
+        ])
+        .split(area);
+
+    draw_header(frame, chunks[0], session);
+    draw_main(frame, chunks[1], session);
+    draw_footer(frame, chunks[2], session);
+}
+
+fn draw_header(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let separator = "─".repeat(area.width.saturating_sub(1) as usize);
+    let header = Paragraph::new(vec![
+        Line::from("BL2 Badass Distribution").style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Line::from(format!("Profile: {}", session.path.display()))
+            .style(Style::default().fg(MUTED_TEXT)),
+        Line::from(separator).style(Style::default().fg(Color::DarkGray)),
+    ]);
+    frame.render_widget(header, area);
+}
+
+fn draw_main(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let left_width = if area.width >= 60 {
+        28
+    } else {
+        (area.width / 3).max(1)
+    };
+    let gap = if area.width >= 40 { 2 } else { 0 };
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(left_width),
+            Constraint::Length(gap),
+            Constraint::Min(1),
+        ])
+        .split(area);
+
+    draw_left(frame, chunks[0], session);
+    draw_categories(frame, chunks[2], session);
+}
+
+fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(5), Constraint::Min(1)])
+        .split(area);
+    let token_style = Style::default().fg(TOKEN_FOREGROUND);
+    let token_text_style = token_style.add_modifier(Modifier::BOLD);
+    let tokens = Paragraph::new(vec![
+        Line::from("AVAILABLE BADASS TOKENS").style(token_text_style),
+        Line::from(format!("{:>6}", session.data.badass_tokens())).style(token_text_style),
+        Line::from("Right arrow: invest").style(token_style),
+    ])
+    .style(token_style)
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Tokens ")
+            .title_style(token_text_style)
+            .border_style(Style::default().fg(TOKEN_FOREGROUND))
+            .style(token_style),
+    );
+    if chunks[0].height > 0 {
+        frame.render_widget(tokens, chunks[0]);
+    }
+
+    let values = session.data.stats().values();
+    let token_counts = session.data.stats().token_counts();
+    let muted_style = Style::default().fg(Color::DarkGray);
+    let accent_style = Style::default()
+        .fg(Color::Cyan)
+        .add_modifier(Modifier::BOLD);
+    let dirty_style = if session.dirty {
+        Style::default().fg(Color::Yellow)
+    } else {
+        Style::default().fg(MUTED_TEXT)
+    };
+    let details = Paragraph::new(vec![
+        Line::from("Selected").style(accent_style),
+        Line::from(session.selected_name()).style(accent_style),
+        Line::from(format!("Bonus: {:.1}%", values[session.selected]))
+            .style(Style::default().fg(Color::White)),
+        Line::from(format!(
+            "Invested: {} token(s)",
+            token_counts[session.selected]
+        ))
+        .style(Style::default().fg(Color::White)),
+        Line::from(if session.dirty {
+            "Unsaved changes"
+        } else {
+            "No unsaved changes"
+        })
+        .style(dirty_style),
+    ])
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Details ")
+            .title_style(accent_style)
+            .border_style(muted_style),
+    );
+    if chunks[1].height > 0 {
+        frame.render_widget(details, chunks[1]);
+    }
+}
+
+fn draw_categories(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let visible = ((area.height / CATEGORY_CARD_HEIGHT) as usize).clamp(1, STAT_COUNT);
+    let max_start = STAT_COUNT.saturating_sub(visible);
+    let start = session.selected.saturating_sub(visible / 2).min(max_start);
+    let end = (start + visible).min(STAT_COUNT);
+    let values = session.data.stats().values();
+    let token_counts = session.data.stats().token_counts();
+
+    for (item, index) in (start..end).enumerate() {
+        let offset = item as u16 * CATEGORY_CARD_HEIGHT;
+        let remaining = area.height.saturating_sub(offset);
+        if remaining == 0 {
+            break;
+        }
+        let card_area = Rect::new(
+            area.x,
+            area.y.saturating_add(offset),
+            area.width,
+            CATEGORY_CARD_HEIGHT.min(remaining),
+        );
+        let selected = index == session.selected;
+        let (style, border_style) = if selected {
+            (
+                Style::default()
+                    .fg(SELECTED_FOREGROUND)
+                    .bg(SELECTED_BACKGROUND)
+                    .add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(SELECTED_FOREGROUND)
+                    .bg(SELECTED_BACKGROUND),
+            )
+        } else {
+            (
+                Style::default().fg(Color::Gray),
+                Style::default().fg(Color::DarkGray),
+            )
+        };
+        let marker = if selected { ">" } else { " " };
+        let category = format!(
+            "{} {:<27} {:>9.1}% {:>7}",
+            marker, STAT_NAMES[index], values[index], token_counts[index]
+        );
+        let card = Paragraph::new(category).style(style).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .style(style)
+                .border_style(border_style),
+        );
+        frame.render_widget(card, card_area);
+    }
+}
+
+fn draw_footer(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let (message, actions, controls) = if session.is_confirming_quit() {
+        (
+            "Do you want to save your changes?",
+            "[y] Yes  [n] No  [a] Abort",
+            session
+                .message
+                .as_deref()
+                .unwrap_or("y save & quit  n quit w/o saving  a/Esc abort"),
+        )
+    } else {
+        let default_message = if session.dirty {
+            "Unsaved changes: s saves; u restores the file and discards them."
+        } else {
+            ""
+        };
+        (
+            session.message.as_deref().unwrap_or(default_message),
+            if session.dirty {
+                "  [s] Save *  [b] Backup  [u] Restore  unsaved"
+            } else {
+                "  [s] Save  [b] Backup  [u] Restore"
+            },
+            "Up/Down select  Left refund  Right spend  b backup  u restore  q quit",
+        )
+    };
+    let confirming = session.is_confirming_quit();
+    let separator = "─".repeat(area.width.saturating_sub(1) as usize);
+    let message_style = if confirming {
+        Style::default()
+            .fg(Color::Yellow)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Cyan)
+    };
+    let actions_style = Style::default()
+        .fg(Color::White)
+        .add_modifier(Modifier::BOLD);
+    let controls_style = if confirming && session.message.is_some() {
+        Style::default().fg(Color::Red)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+    let footer = Paragraph::new(vec![
+        Line::from(separator).style(Style::default().fg(Color::DarkGray)),
+        Line::from(message).style(message_style),
+        Line::from(actions).style(actions_style),
+        Line::from(controls).style(controls_style),
+    ]);
+    frame.render_widget(footer, area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session() -> InteractiveSession {
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/profile1.bin"
+        ));
+        let loaded = profile::load_profile(path).unwrap();
+        InteractiveSession::from_loaded(path, &loaded)
+    }
+
+    fn temp_session() -> (InteractiveSession, PathBuf) {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "bl2-save-dialog-test-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("profile.bin");
+        std::fs::write(
+            &path,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/profile1.bin"
+            )),
+        )
+        .unwrap();
+        let loaded = profile::load_profile(&path).unwrap();
+        (InteractiveSession::from_loaded(&path, &loaded), dir)
+    }
+
+    fn render_buffer(
+        session: &InteractiveSession,
+        width: u16,
+        height: u16,
+    ) -> ratatui::buffer::Buffer {
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, session)).unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    fn render_lines(session: &InteractiveSession, width: u16, height: u16) -> Vec<String> {
+        let buffer = render_buffer(session, width, height);
+        (0..height)
+            .map(|y| {
+                let mut line = String::new();
+                for x in 0..width {
+                    line.push_str(buffer[(x, y)].symbol());
+                }
+                line
+            })
+            .collect()
+    }
+
+    #[test]
+    fn display_contains_tokens_all_categories_and_actions() {
+        let session = session();
+        let display = render_lines(&session, 80, 60).join("\n");
+
+        assert!(display.contains("AVAILABLE BADASS TOKENS"));
+        assert!(display.contains("10"));
+        assert!(display.contains("Selected"));
+        assert!(display.contains("Bonus: 1.0%"));
+        assert!(display.contains("Invested: 1 token(s)"));
+        assert!(display.contains("Save"));
+        assert!(display.contains("Backup"));
+        assert!(display.contains("Restore"));
+        for name in STAT_NAMES {
+            assert!(display.contains(name), "missing category {name}");
+        }
+    }
+
+    #[test]
+    fn category_cards_have_borders_and_selected_highlight() {
+        let initial = session();
+        let lines = render_lines(&initial, 80, 24);
+        assert!(lines.iter().any(|line| line.contains('┌')));
+        assert!(lines.iter().any(|line| line.contains('│')));
+        assert!(lines.iter().any(|line| line.contains('└')));
+        assert!(lines.iter().any(|line| line.contains('╭')));
+
+        let buffer = render_buffer(&initial, 80, 24);
+        assert_eq!(buffer[(0, 1)].fg, MUTED_TEXT);
+        assert!(
+            buffer
+                .content()
+                .iter()
+                .any(|cell| { cell.fg == TOKEN_FOREGROUND && cell.bg == Color::Reset })
+        );
+        assert!(
+            !buffer
+                .content()
+                .iter()
+                .any(|cell| { cell.bg == Color::Rgb(255, 247, 190) })
+        );
+        assert!(
+            buffer
+                .content()
+                .iter()
+                .any(|cell| { cell.bg == SELECTED_BACKGROUND && cell.fg == SELECTED_FOREGROUND })
+        );
+
+        let mut scrolled = session();
+        for _ in 0..13 {
+            scrolled.select_next();
+        }
+        let scrolled_lines = render_lines(&scrolled, 80, 24);
+        assert!(
+            scrolled_lines
+                .iter()
+                .any(|line| line.contains("CRITICAL_HIT_DAMAGE"))
+        );
+    }
+
+    #[test]
+    fn arrow_keys_navigate_spend_and_refund() {
+        let mut session = session();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)
+        ));
+        assert_eq!(session.selected(), 1);
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data().badass_tokens(), 9);
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data().badass_tokens(), 10);
+    }
+
+    #[test]
+    fn clean_quit_is_immediate() {
+        let mut session = session();
+
+        assert!(handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+        ));
+        assert!(!session.is_confirming_quit());
+    }
+
+    #[test]
+    fn dirty_quit_requires_confirmation_and_can_be_cancelled() {
+        let mut session = session();
+        session.spend_token().unwrap();
+        let before = session.data().clone();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+        ));
+        assert!(session.is_confirming_quit());
+        let display = render_lines(&session, 80, 24).join("\n");
+        assert!(display.contains("Do you want to save your changes?"));
+        assert!(display.contains("[y] Yes"));
+        assert!(display.contains("[n] No"));
+        assert!(display.contains("[a] Abort"));
+
+        // The confirmation prompt is modal; editing keys do not change data.
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data(), &before);
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)
+        ));
+        assert!(!session.is_confirming_quit());
+        assert!(session.is_dirty());
+        assert_eq!(session.data(), &before);
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)
+        ));
+        assert!(session.is_confirming_quit());
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)
+        ));
+        assert!(!session.is_confirming_quit());
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+        ));
+        assert!(handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE)
+        ));
+        assert!(session.is_dirty());
+    }
+
+    #[test]
+    fn yes_in_confirmation_saves_and_quits() {
+        let (mut session, dir) = temp_session();
+        let path = session.path().to_path_buf();
+        let original = std::fs::read(&path).unwrap();
+        session.spend_token().unwrap();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+        ));
+        assert!(handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)
+        ));
+        assert!(!session.is_confirming_quit());
+        assert!(!session.is_dirty());
+        assert_ne!(std::fs::read(&path).unwrap(), original);
+
+        let saved = profile::load_profile(&path).unwrap();
+        assert_eq!(saved.data().stats().token_count(0), Some(2));
+        assert_eq!(saved.data().badass_tokens(), 9);
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
