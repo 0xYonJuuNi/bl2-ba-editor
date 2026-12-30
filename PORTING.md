@@ -1,7 +1,7 @@
 # Java-to-Rust Porting Plan
-## CLI I/O contract
+## Startup and I/O contract
 
-One-shot CLI commands read input from filesystem paths and write output to filesystem paths. Do not add stdin input or stdout output modes; keep path-based I/O as the supported interface. The interactive editor may use the terminal for display and keyboard input, but profile I/O remains path-based.
+The interactive-only application accepts one profile path as a positional argument or through `-f`/`--file`. It starts directly in the Ratatui editor; one-shot CLI commands are not part of the current interface. Do not add stdin input or stdout output modes; profile I/O remains path-based.
 
 
 ## Scope and binding decisions
@@ -47,8 +47,8 @@ Do not require compressed-container byte identity when different valid compresso
 - [x] Preservation-related tests (`tests/entry_preservation.rs`)
 - [x] Profile/container/stat/customization/Golden Key tests
 - [x] Extract profile loading, value access, validation, and persistence into `src/app/profile.rs`
-- [x] Implement one-shot CLI commands for backup/undo.
-- [x] Implement backup and restore in one-shot and interactive modes
+- [x] Implement backup and restore in the interactive editor.
+- [x] Render the interactive editor with Ratatui.
 - [ ] Implement profile discovery, selection, and persisted configuration
 - [ ] Implement stash slots and conversion
 - [ ] Implement Gibbed code codec and checksum behavior
@@ -141,10 +141,10 @@ Java reference classes:
 - `ValueFormatter`
 
 Rust baseline:
-- `src/main.rs` defines the CLI commands; profile loading/saving live in `src/app/profile.rs`, shared backup/restore in `src/app/backup.rs`, and the interactive editor in `src/app/interactive.rs`.
+- `src/main.rs` selects the profile path; profile loading/saving live in `src/app/profile.rs`, shared backup/restore in `src/app/backup.rs`, and the Ratatui interactive editor in `src/app/interactive.rs`.
 
 Checklist:
-- [x] Separate current CLI parsing, profile application services, and domain/file-format code.
+- [x] Separate profile-path startup, profile application services, and domain/file-format code.
 - [x] Provide interactive profile editing and token distribution.
 - [ ] Implement additional conversion formats for library use (no convert CLI command).
 - [x] Implement timestamped backup creation.
@@ -154,7 +154,7 @@ Checklist:
 - [ ] Implement Windows, macOS, and Linux profile discovery supported by the Java behavior.
 - [ ] Cover Windows Documents/OneDrive paths and Linux Steam/Proton standard, Flatpak, and Snap paths where applicable.
 - [ ] Implement explicit profile selection and persisted selection.
-- [ ] Keep explicit `--file` operation available for scripts.
+- [x] Keep explicit `--file` profile-path startup available.
 - [ ] Separate stdout data from stderr diagnostics.
 - [ ] Define stable exit-code behavior and non-interactive operation.
 - [ ] Make profile writes transactional and preserve file permissions where supported.

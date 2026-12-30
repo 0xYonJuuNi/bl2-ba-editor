@@ -1,99 +1,65 @@
-use std::path::PathBuf;
+use std::{ffi::OsString, path::PathBuf};
 
-use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use anyhow::Result;
 
-use bl2_profile_editor::app::{backup, interactive};
-
-#[derive(Parser)]
-#[command(name = "bl2", version, about = "Offline Borderlands 2 profile editor")]
-struct Cli {
-    /// Profile to open in interactive mode when no subcommand is given.
-    #[arg(short = 'f', long = "file", value_name = "PROFILE")]
-    interactive_file: Option<PathBuf>,
-    #[command(subcommand)]
-    command: Option<Commands>,
-}
-
-#[derive(Subcommand)]
-enum Commands {
-    /// Start the interactive badass distribution editor.
-    #[command(alias = "interactive")]
-    Edit {
-        #[arg(short, long)]
-        file: PathBuf,
-    },
-    /// Create a timestamped byte-for-byte backup beside the profile.
-    Backup {
-        #[arg(short, long)]
-        file: PathBuf,
-    },
-    /// Restore the newest timestamped backup beside the profile.
-    Undo {
-        #[arg(short, long)]
-        file: PathBuf,
-    },
-}
+use bl2_profile_editor::app::interactive;
 
 fn main() -> Result<()> {
-    let Cli {
-        interactive_file,
-        command,
-    } = Cli::parse();
-    let command = match command {
-        Some(command) => command,
-        None => Commands::Edit {
-            file: interactive_file.context("Interactive mode requires --file <profile>")?,
-        },
+    let path = profile_path(std::env::args_os().skip(1))?;
+    interactive::run(&path)
+}
+
+/// Read the single profile path without pulling in a CLI argument parser.
+fn profile_path(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf> {
+    let mut args = args.into_iter();
+    let first = args.next().ok_or_else(usage_error)?;
+    let path = if first == "-f" || first == "--file" {
+        args.next().ok_or_else(usage_error)?
+    } else {
+        first
     };
 
-    match command {
-        Commands::Edit { file } => interactive::run(&file)?,
-        Commands::Backup { file } => {
-            let backup = backup::create_backup(&file)?;
-            println!("Backup saved: {}", backup.display());
-        }
-        Commands::Undo { file } => {
-            let backup = backup::restore_newest(&file)?;
-            println!("Restored from {}", backup.display());
-        }
+    if args.next().is_some() {
+        return Err(usage_error());
     }
-    Ok(())
+    Ok(PathBuf::from(path))
+}
+
+fn usage_error() -> anyhow::Error {
+    anyhow::anyhow!("Usage: bl2 [--file] <profile>")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        fs,
-        time::{SystemTime, UNIX_EPOCH},
-    };
 
-    fn temp_dir() -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("bl2-cli-test-{}-{nonce}", std::process::id()));
-        fs::create_dir_all(&path).unwrap();
-        path
+    #[test]
+    fn profile_path_accepts_positional_and_file_flag_forms() {
+        assert_eq!(
+            profile_path([OsString::from("profile.bin")]).unwrap(),
+            PathBuf::from("profile.bin")
+        );
+        assert_eq!(
+            profile_path([OsString::from("--file"), OsString::from("save.bin")]).unwrap(),
+            PathBuf::from("save.bin")
+        );
+        assert_eq!(
+            profile_path([OsString::from("-f"), OsString::from("other.bin")]).unwrap(),
+            PathBuf::from("other.bin")
+        );
     }
 
     #[test]
-    fn undo_selects_highest_numeric_timestamp_and_restores_exact_bytes() {
-        let dir = temp_dir();
-        let profile = dir.join("profile.bin");
-        fs::write(&profile, b"current").unwrap();
-        fs::write(dir.join("profile.bin.100"), b"older").unwrap();
-        fs::write(dir.join("profile.bin.200"), b"newest").unwrap();
-        fs::write(dir.join("profile.bin.not-a-time"), b"ignore").unwrap();
-
-        let backup = backup::newest_backup(&profile).unwrap();
-        assert_eq!(backup.file_name().unwrap(), "profile.bin.200");
-        backup::atomic_write(&profile, &fs::read(backup).unwrap()).unwrap();
-        assert_eq!(fs::read(&profile).unwrap(), b"newest");
-
-        fs::remove_dir_all(dir).unwrap();
+    fn profile_path_rejects_missing_and_extra_arguments() {
+        assert!(profile_path(std::iter::empty::<OsString>()).is_err());
+        assert!(profile_path([OsString::from("--file")]).is_err());
+        assert!(
+            profile_path([
+                OsString::from("backup"),
+                OsString::from("--file"),
+                OsString::from("profile.bin"),
+            ])
+            .is_err()
+        );
     }
 }

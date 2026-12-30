@@ -1,10 +1,11 @@
 # Architecture
-## CLI I/O
+## Startup and I/O
 
-One-shot commands use filesystem paths for profile input and output. The interactive
-editor uses the terminal for display and keyboard input, but still reads and writes
-the profile through its explicit path. Standard-input and standard-output streaming
-modes remain out of scope.
+The binary accepts one profile path as a positional argument or through `-f`/`--file`.
+It starts directly in the interactive editor; one-shot subcommands are not part of
+the current interface. Ratatui renders the terminal UI through its Crossterm backend,
+while profile input and output remain path-based. Standard-input and standard-output
+streaming modes remain out of scope.
 
 
 ## Product boundary
@@ -16,7 +17,7 @@ The existing Rust profile engine is the foundation. Refactor incrementally and p
 ## Layering
 
 ```text
-CLI (argument parsing, output, exit codes)
+Startup (profile path and exit codes)
                  |
                  v
 Application services (use-case orchestration)
@@ -32,26 +33,23 @@ Application services (use-case orchestration)
              Local filesystem + bundled assets
 ```
 
-### CLI layer
+### Startup layer
 
 Responsibilities:
-- Parse arguments and global options.
-- Invoke application services.
-- Format human-readable or machine-readable output.
-- Write diagnostics to stderr and data to stdout.
-- Map errors to stable exit codes.
+- Read the single positional or `-f`/`--file` profile path.
+- Invoke the interactive application.
+- Report usage and terminal errors.
 
 Must not:
 - Parse profile binary structures.
-- Implement Gibbed or serial codecs.
-- Resolve item assets directly.
+- Implement one-shot backup, undo, or conversion commands.
 - Own backup transaction logic.
 
 ### Application layer
 
 Implemented modules: `src/app/`, with profile use cases in `src/app/profile.rs`,
 timestamped backup and exact-byte restore in `src/app/backup.rs`, and the
-interactive editor in `src/app/interactive.rs`.
+Ratatui interactive editor in `src/app/interactive.rs`.
 
 Responsibilities:
 - Coordinate profile load, mutation, validation, and save.
@@ -60,12 +58,13 @@ Responsibilities:
 - Resolve explicit versus configured profile paths.
 - Return structured results rather than printing.
 - Coordinate interactive session state, explicit save operations, and backup/restore.
-- Require confirmation before quitting a dirty interactive session.
+- Ask “Do you want to save your changes?” with save, discard, and abort actions
+  before quitting a dirty interactive session.
 - Keep interactive Backup limited to the current on-disk file; Restore reloads the
   restored profile and discards unsaved in-memory edits.
 
-Keep profile use cases independent of Clap. Keep interactive session state
-independent of terminal rendering, with terminal I/O isolated in
+Keep profile use cases independent of argument parsing and terminal rendering.
+The interactive session state is isolated from Ratatui rendering in
 `src/app/interactive.rs`.
 
 ### Profile domain and binary layer
