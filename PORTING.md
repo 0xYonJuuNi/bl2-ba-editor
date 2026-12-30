@@ -1,7 +1,7 @@
 # Java-to-Rust Porting Plan
 ## Startup and I/O contract
 
-The interactive-only application accepts one profile path as a positional argument or through `-f`/`--file`. It starts directly in the Ratatui editor; one-shot CLI commands are not part of the current interface. Do not add stdin input or stdout output modes; profile I/O remains path-based.
+The interactive-only application accepts an optional profile path as a positional argument or through `-f`/`--file`. When omitted, it uses a valid saved selection or discovers profiles in the platform-specific Borderlands 2 `SaveData` directories. It starts directly in the Ratatui editor; one-shot CLI commands are not part of the current interface. Do not add stdin input or stdout output modes; profile I/O remains path-based.
 
 
 ## Scope and binding decisions
@@ -49,7 +49,7 @@ Do not require compressed-container byte identity when different valid compresso
 - [x] Extract profile loading, value access, validation, and persistence into `src/app/profile.rs`
 - [x] Implement backup and restore in the interactive editor.
 - [x] Render the interactive editor with Ratatui.
-- [ ] Implement profile discovery, selection, and persisted configuration
+- [x] Implement profile discovery, selection, and persisted configuration
 - [ ] Implement stash slots and conversion
 - [ ] Implement Gibbed code codec and checksum behavior
 - [ ] Implement item serial decoder and encoder
@@ -151,9 +151,10 @@ Checklist:
 - [ ] Implement backup listing.
 - [x] Implement latest-backup restore with exact-byte restoration.
 - [x] Provide interactive backup and restore controls.
-- [ ] Implement Windows, macOS, and Linux profile discovery supported by the Java behavior.
-- [ ] Cover Windows Documents/OneDrive paths and Linux Steam/Proton standard, Flatpak, and Snap paths where applicable.
-- [ ] Implement explicit profile selection and persisted selection.
+- [x] Implement Windows, macOS, and Linux profile discovery supported by the Java behavior.
+- [x] Cover Windows Documents/OneDrive paths and Linux Steam/Proton standard, Flatpak, and Snap paths where applicable.
+- [x] Implement profile selection and persisted selection during discovery.
+- [ ] Implement the `change-profile` command for switching profiles after startup.
 - [x] Keep explicit `--file` profile-path startup available.
 - [ ] Separate stdout data from stderr diagnostics.
 - [ ] Define stable exit-code behavior and non-interactive operation.
@@ -236,9 +237,9 @@ Checklist:
 
 The current Rust CLI is deliberately not represented as full Java feature parity.
 The following substantial Java capabilities remain unported: JSON/TABLE entry
-conversion, JSON_DATA/TABLE_DATA conversion, platform auto-detection and persisted
-profile selection, stash slot mapping, Gibbed codes, serial decoding/encoding,
-asset lookup, and item inspect/edit/create commands. Do not treat the project as
+conversion, JSON_DATA/TABLE_DATA conversion, the `change-profile` command, stash
+slot mapping, Gibbed codes, serial decoding/encoding, asset lookup, and item
+inspect/edit/create commands. Do not treat the project as
 feature-complete until these are implemented and verified against the Java
 reference and independent fixtures.
 

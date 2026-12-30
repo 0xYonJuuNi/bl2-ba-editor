@@ -7,10 +7,19 @@ is rendered with Ratatui.
 ## Run
 
 ```text
+bl2-ba-editor
 bl2-ba-editor <profile>
 bl2-ba-editor --file <profile>
 bl2-ba-editor -f <profile>
 ```
+
+With no path, the editor uses a valid saved profile selection or searches the
+standard Borderlands 2 `SaveData` locations for macOS, Windows (including
+OneDrive), and Linux Steam/Proton (standard, Flatpak, and Snap). If multiple
+profiles are found, it prompts for a selection. Explicit paths bypass detection.
+The selected path is saved in the platform's `bl2-profile-editor/bl2.config`.
+If no profile can be detected, the error lists the searched directories and
+shows how to provide a custom profile file with `-f` or `--file`.
 
 The application starts directly in the interactive editor. There are no one-shot
 subcommands; backup and restore are available as controls inside the editor.

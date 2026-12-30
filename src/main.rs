@@ -2,17 +2,22 @@ use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::Result;
 
-use bl2_ba_editor::app::interactive;
+use bl2_ba_editor::app::{discovery, interactive};
 
 fn main() -> Result<()> {
-    let path = profile_path(std::env::args_os().skip(1))?;
+    let path = match profile_path(std::env::args_os().skip(1))? {
+        Some(path) => path,
+        None => discovery::detect_profile_path_or_error()?,
+    };
     interactive::run(&path)
 }
 
-/// Read the single profile path without pulling in a CLI argument parser.
-fn profile_path(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf> {
+/// Read the optional profile path without pulling in a CLI argument parser.
+fn profile_path(args: impl IntoIterator<Item = OsString>) -> Result<Option<PathBuf>> {
     let mut args = args.into_iter();
-    let first = args.next().ok_or_else(usage_error)?;
+    let Some(first) = args.next() else {
+        return Ok(None);
+    };
     let path = if first == "-f" || first == "--file" {
         args.next().ok_or_else(usage_error)?
     } else {
@@ -22,11 +27,11 @@ fn profile_path(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf> {
     if args.next().is_some() {
         return Err(usage_error());
     }
-    Ok(PathBuf::from(path))
+    Ok(Some(PathBuf::from(path)))
 }
 
 fn usage_error() -> anyhow::Error {
-    anyhow::anyhow!("Usage: bl2-ba-editor [--file] <profile>")
+    anyhow::anyhow!("Usage: bl2-ba-editor [--file] [<profile>]")
 }
 
 #[cfg(test)]
@@ -37,21 +42,21 @@ mod tests {
     fn profile_path_accepts_positional_and_file_flag_forms() {
         assert_eq!(
             profile_path([OsString::from("profile.bin")]).unwrap(),
-            PathBuf::from("profile.bin")
+            Some(PathBuf::from("profile.bin"))
         );
         assert_eq!(
             profile_path([OsString::from("--file"), OsString::from("save.bin")]).unwrap(),
-            PathBuf::from("save.bin")
+            Some(PathBuf::from("save.bin"))
         );
         assert_eq!(
             profile_path([OsString::from("-f"), OsString::from("other.bin")]).unwrap(),
-            PathBuf::from("other.bin")
+            Some(PathBuf::from("other.bin"))
         );
     }
 
     #[test]
-    fn profile_path_rejects_missing_and_extra_arguments() {
-        assert!(profile_path(std::iter::empty::<OsString>()).is_err());
+    fn profile_path_allows_omission_and_rejects_invalid_arguments() {
+        assert_eq!(profile_path(std::iter::empty::<OsString>()).unwrap(), None);
         assert!(profile_path([OsString::from("--file")]).is_err());
         assert!(
             profile_path([

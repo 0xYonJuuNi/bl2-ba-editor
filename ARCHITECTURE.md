@@ -1,10 +1,12 @@
 # Architecture
 ## Startup and I/O
 
-The binary accepts one profile path as a positional argument or through `-f`/`--file`.
-It starts directly in the interactive editor; one-shot subcommands are not part of
-the current interface. Ratatui renders the terminal UI through its Crossterm backend,
-while profile input and output remain path-based. Standard-input and standard-output
+The binary accepts an optional profile path as a positional argument or through
+`-f`/`--file`. When omitted, it uses a valid saved selection or discovers profiles
+in the platform-specific Borderlands 2 `SaveData` directories. It starts directly
+in the interactive editor; one-shot subcommands are not part of the current
+interface. Ratatui renders the terminal UI through its Crossterm backend, while
+profile input and output remain path-based. Standard-input and standard-output
 streaming modes remain out of scope.
 
 
@@ -36,9 +38,10 @@ Application services (use-case orchestration)
 ### Startup layer
 
 Responsibilities:
-- Read the single positional or `-f`/`--file` profile path.
+- Read the optional positional or `-f`/`--file` profile path.
+- Resolve a saved or automatically detected path when no explicit path is given.
 - Invoke the interactive application.
-- Report usage and terminal errors.
+- Report usage, discovery, and terminal errors.
 
 Must not:
 - Parse profile binary structures.
@@ -48,8 +51,9 @@ Must not:
 ### Application layer
 
 Implemented modules: `src/app/`, with profile use cases in `src/app/profile.rs`,
-timestamped backup and exact-byte restore in `src/app/backup.rs`, and the
-Ratatui interactive editor in `src/app/interactive.rs`.
+platform discovery and persisted selection in `src/app/discovery.rs`, timestamped
+backup and exact-byte restore in `src/app/backup.rs`, and the Ratatui interactive
+editor in `src/app/interactive.rs`.
 
 Responsibilities:
 - Coordinate profile load, mutation, validation, and save.
@@ -103,12 +107,9 @@ Avoid generic plugin registries and abstractions for other games or speculative 
 
 ### Platform and configuration
 
-Suggested modules:
-- `src/platform/`: platform-specific save-root discovery and candidate paths.
-- `src/config/`: persisted selected profile and user settings.
-- `src/backup/`: backup listing, creation, and restore.
-
-Keep platform-specific path discovery out of the profile parser.
+`src/app/discovery.rs` contains platform-specific save-root discovery, profile
+scanning, selection, and the persisted `profile.path` setting. Keep this
+platform-specific path discovery out of the profile parser and binary codecs.
 
 ## Current/target repository layout
 
@@ -125,6 +126,7 @@ src/
   app/
     mod.rs
     profile.rs
+    discovery.rs
     backup.rs
     interactive.rs
     stash.rs
