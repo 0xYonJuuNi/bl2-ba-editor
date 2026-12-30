@@ -1,7 +1,7 @@
 # Java-to-Rust Porting Plan
 ## CLI I/O contract
 
-CLI commands read input from filesystem paths and write output to filesystem paths. Do not add stdin input or stdout output modes for conversion commands; keep path-based I/O as the supported interface.
+One-shot CLI commands read input from filesystem paths and write output to filesystem paths. Do not add stdin input or stdout output modes; keep path-based I/O as the supported interface. The interactive editor may use the terminal for display and keyboard input, but profile I/O remains path-based.
 
 
 ## Scope and binding decisions
@@ -12,7 +12,7 @@ This project is a native, offline Borderlands 2 profile and stash editor impleme
 - The Java repository is a behavioral and format reference only.
 - The Rust project must build, test, and run without Java, Gradle, a Java runtime, or a Java test harness.
 - Java-generated fixtures and independently verified expected values may remain as static test data.
-- The product is a CLI application. GUI, desktop-app packaging, terminal REPL behavior, and Java-specific infrastructure are out of scope.
+- The product is a CLI application. GUI, desktop-app packaging, generic terminal REPL behavior, and Java-specific infrastructure are out of scope. The interactive badass-distribution editor is supported.
 - Functional parity is required. The CLI command hierarchy, argument names, output formatting, and error presentation may be redesigned.
 - Runtime operation is fully offline. All required asset definitions are bundled.
 - Scope is limited to currently known Borderlands 2 profile and item formats. Do not build generic multi-game or hypothetical future-format frameworks.
@@ -47,8 +47,8 @@ Do not require compressed-container byte identity when different valid compresso
 - [x] Preservation-related tests (`tests/entry_preservation.rs`)
 - [x] Profile/container/stat/customization/Golden Key tests
 - [x] Extract profile loading, value access, validation, and persistence into `src/app/profile.rs`
-- [x] Implement one-shot CLI commands for get/set, backup/undo, and compressed-LZO/binary conversion.\n- [ ] Implement conversion CLI
-- [ ] Implement backup and restore
+- [x] Implement one-shot CLI commands for backup/undo.
+- [x] Implement backup and restore in one-shot and interactive modes
 - [ ] Implement profile discovery, selection, and persisted configuration
 - [ ] Implement stash slots and conversion
 - [ ] Implement Gibbed code codec and checksum behavior
@@ -141,14 +141,16 @@ Java reference classes:
 - `ValueFormatter`
 
 Rust baseline:
-- `src/main.rs` currently defines `get` and `set`, profile loading/saving, validation, and presentation together.
+- `src/main.rs` defines the CLI commands; profile loading/saving live in `src/app/profile.rs`, shared backup/restore in `src/app/backup.rs`, and the interactive editor in `src/app/interactive.rs`.
 
 Checklist:
 - [x] Separate current CLI parsing, profile application services, and domain/file-format code.
-- [ ] Implement `profile show/get/set` (or equivalent redesigned commands).
-- [ ] Implement all six conversion formats.
-- [ ] Implement timestamped backup creation and listing.
-- [ ] Implement latest-backup restore with exact-byte restoration.
+- [x] Provide interactive profile editing and token distribution.
+- [ ] Implement additional conversion formats for library use (no convert CLI command).
+- [x] Implement timestamped backup creation.
+- [ ] Implement backup listing.
+- [x] Implement latest-backup restore with exact-byte restoration.
+- [x] Provide interactive backup and restore controls.
 - [ ] Implement Windows, macOS, and Linux profile discovery supported by the Java behavior.
 - [ ] Cover Windows Documents/OneDrive paths and Linux Steam/Proton standard, Flatpak, and Snap paths where applicable.
 - [ ] Implement explicit profile selection and persisted selection.

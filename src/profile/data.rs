@@ -1,5 +1,7 @@
 use super::customizations::ProfileCustomizations;
-use super::stats::{ProfileStats, STAT_COUNT};
+use super::stats::{MAX_CATEGORY_TOKENS, ProfileStats, STAT_COUNT, badass_bonus};
+
+const BONUS_EPSILON: f64 = 1e-9;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileData {
@@ -67,16 +69,151 @@ impl ProfileData {
     }
 
     pub fn with_stat(mut self, index: usize, value: f64) -> anyhow::Result<Self> {
-        anyhow::ensure!(index < STAT_COUNT, "Invalid stat index: {index}");
+        self.stats = self.stats.with_percentage(index, value)?;
+        Ok(self)
+    }
+
+    /// Spend available badass tokens on one category.
+    ///
+    /// The category's percentage is recalculated from its new whole-token
+    /// allocation using [`badass_bonus`].
+    pub fn add_bonus_tokens(&mut self, index: usize, tokens: u32) -> anyhow::Result<()> {
+        anyhow::ensure!(index < STAT_COUNT, "Invalid category index: {index}");
+        if tokens == 0 {
+            return Ok(());
+        }
+
+        let current = self.stats.token_count(index).expect("valid category index");
+        let updated = current
+            .checked_add(tokens)
+            .ok_or_else(|| anyhow::anyhow!("Badass token allocation overflow"))?;
         anyhow::ensure!(
-            value.is_finite() && value >= 0.0,
-            "Stat value must be finite and non-negative"
+            updated <= MAX_CATEGORY_TOKENS,
+            "Badass token allocation exceeds the profile encoding range"
+        );
+        anyhow::ensure!(
+            self.badass_tokens >= tokens,
+            "Not enough badass tokens: required {tokens}, available {}",
+            self.badass_tokens
         );
 
-        let mut values = *self.stats.values();
-        values[index] = value;
-        self.stats = ProfileStats::new(values);
-        Ok(self)
+        self.stats = self.stats.clone().with_token_count(index, updated)?;
+        self.badass_tokens -= tokens;
+        Ok(())
+    }
+
+    /// Remove whole tokens from one category and refund them to the available
+    /// badass token balance.
+    pub fn remove_bonus_tokens(&mut self, index: usize, tokens: u32) -> anyhow::Result<()> {
+        anyhow::ensure!(index < STAT_COUNT, "Invalid category index: {index}");
+        if tokens == 0 {
+            return Ok(());
+        }
+
+        let current = self.stats.token_count(index).expect("valid category index");
+        let updated = current.checked_sub(tokens).ok_or_else(|| {
+            anyhow::anyhow!("Cannot remove {tokens} badass tokens from a category with {current}")
+        })?;
+        let available = self.badass_tokens.checked_add(tokens).ok_or_else(|| {
+            anyhow::anyhow!("Badass token balance overflow while refunding {tokens} tokens")
+        })?;
+
+        self.stats = self.stats.clone().with_token_count(index, updated)?;
+        self.badass_tokens = available;
+        Ok(())
+    }
+
+    /// Add a percentage-point bonus to one category, spending the whole tokens
+    /// required by [`badass_bonus`].
+    ///
+    /// Since allocations are whole tokens, the target is rounded upward to the
+    /// first allocation that provides at least the requested bonus. The actual
+    /// before/after values can therefore differ slightly from the requested
+    /// percentage when a token boundary is crossed.
+    pub fn add_bonus(&mut self, index: usize, percentage: f64) -> anyhow::Result<()> {
+        anyhow::ensure!(index < STAT_COUNT, "Invalid category index: {index}");
+        anyhow::ensure!(
+            percentage.is_finite() && percentage >= 0.0,
+            "Bonus percentage must be finite and non-negative"
+        );
+        if percentage == 0.0 {
+            return Ok(());
+        }
+
+        let current = self.stats.token_count(index).expect("valid category index");
+        let current_bonus = self.stats.values()[index];
+        anyhow::ensure!(
+            current_bonus.is_finite() && current_bonus >= 0.0,
+            "Current category bonus must be finite and non-negative"
+        );
+        let target = current_bonus + percentage;
+        let maximum_bonus = badass_bonus(MAX_CATEGORY_TOKENS);
+        anyhow::ensure!(
+            target.is_finite() && target <= maximum_bonus + BONUS_EPSILON,
+            "Bonus percentage exceeds the profile maximum of {maximum_bonus}"
+        );
+
+        let updated = token_count_for_target(target, true)?;
+        anyhow::ensure!(
+            updated > current,
+            "Bonus percentage is too small to change the whole-token allocation"
+        );
+        let cost = updated - current;
+        anyhow::ensure!(
+            self.badass_tokens >= cost,
+            "Not enough badass tokens: required {cost}, available {}",
+            self.badass_tokens
+        );
+
+        self.stats = self.stats.clone().with_token_count(index, updated)?;
+        self.badass_tokens -= cost;
+        Ok(())
+    }
+
+    /// Subtract a percentage-point bonus from one category and refund the whole
+    /// tokens removed according to [`badass_bonus`].
+    ///
+    /// The target is rounded downward to the last allocation that does not
+    /// exceed the requested remaining bonus.
+    pub fn remove_bonus(&mut self, index: usize, percentage: f64) -> anyhow::Result<()> {
+        anyhow::ensure!(index < STAT_COUNT, "Invalid category index: {index}");
+        anyhow::ensure!(
+            percentage.is_finite() && percentage >= 0.0,
+            "Bonus percentage must be finite and non-negative"
+        );
+        if percentage == 0.0 {
+            return Ok(());
+        }
+
+        let current = self.stats.token_count(index).expect("valid category index");
+        let current_bonus = self.stats.values()[index];
+        anyhow::ensure!(
+            current_bonus.is_finite() && current_bonus >= 0.0,
+            "Current category bonus must be finite and non-negative"
+        );
+        anyhow::ensure!(
+            percentage <= current_bonus + BONUS_EPSILON,
+            "Cannot remove {percentage}% from a category with a {current_bonus}% bonus"
+        );
+        let target = (current_bonus - percentage).max(0.0);
+        let updated = token_count_for_target(target, false)?;
+        anyhow::ensure!(
+            updated < current,
+            "Bonus percentage is too small to change the whole-token allocation"
+        );
+        let refund = current - updated;
+        let available = self.badass_tokens.checked_add(refund).ok_or_else(|| {
+            anyhow::anyhow!("Badass token balance overflow while refunding {refund} tokens")
+        })?;
+
+        self.stats = self.stats.clone().with_token_count(index, updated)?;
+        self.badass_tokens = available;
+        Ok(())
+    }
+
+    /// Alias for callers that prefer subtraction terminology.
+    pub fn subtract_bonus(&mut self, index: usize, percentage: f64) -> anyhow::Result<()> {
+        self.remove_bonus(index, percentage)
     }
 
     pub fn with_all_stats(mut self, stats: ProfileStats) -> Self {
@@ -98,4 +235,50 @@ impl ProfileData {
         self.customizations = customizations;
         self
     }
+}
+
+/// Find the whole-token allocation for a target bonus. Addition rounds upward
+/// so the requested increase is fully covered; removal rounds downward so the
+/// requested decrease is fully covered.
+fn token_count_for_target(target: f64, round_up: bool) -> anyhow::Result<u32> {
+    anyhow::ensure!(
+        target.is_finite() && target >= 0.0,
+        "Target bonus must be finite and non-negative"
+    );
+    let maximum_bonus = badass_bonus(MAX_CATEGORY_TOKENS);
+    anyhow::ensure!(
+        target <= maximum_bonus + BONUS_EPSILON,
+        "Target bonus exceeds the profile maximum of {maximum_bonus}"
+    );
+
+    let mut low = 0;
+    let mut high = MAX_CATEGORY_TOKENS;
+
+    if round_up {
+        // First allocation whose bonus is at least the target.
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if badass_bonus(middle) + BONUS_EPSILON >= target {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        anyhow::ensure!(
+            badass_bonus(low) + BONUS_EPSILON >= target,
+            "Target bonus cannot be represented"
+        );
+    } else {
+        // Last allocation whose bonus is at most the target.
+        while low < high {
+            let middle = low + (high - low).div_ceil(2);
+            if badass_bonus(middle) <= target + BONUS_EPSILON {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+    }
+
+    Ok(low)
 }

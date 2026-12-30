@@ -16,6 +16,7 @@ path = "src/lib.rs"
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
 serde = { version = "1", features = ["derive"] }
 lzokay = "2.0.1"
 sha1 = "0.11"

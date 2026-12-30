@@ -40,9 +40,9 @@ Byte equality is required when the transformation is deterministic and should pr
 ### 3. Behavioral compatibility
 
 Operations must have equivalent effects and safety properties:
-- Read and set supported profile values.
-- Apply multiple changes atomically.
-- Convert all supported formats.
+- Edit supported profile values through the interactive editor.
+- Apply profile changes atomically.
+- Preserve container codecs used for profile loading and saving.
 - Discover/select profiles.
 - Create/list/restore backups.
 - Read/write/clear/add stash entries.
@@ -76,11 +76,11 @@ Expected outputs must be checked into the repository. Do not generate the expect
 | Area | Semantic assertion | Binary assertion | Behavioral assertion |
 |---|---|---|---|
 | Container | Decompressed payload is expected | Header/framing valid; payload exact | Invalid container fails safely |
-| Entries | Parsed values match fixture | Known entries serialize correctly; unknown entries preserved | Read/write/convert operations behave correctly |
-| Profile data | All decoded fields match | Encodings match known vectors | Multi-set and validation work atomically |
+| Entries | Parsed values match fixture | Known entries serialize correctly; unknown entries preserved | Read/write operations behave correctly |
+| Profile data | All decoded fields match | Encodings match known vectors | Profile edits and validation work atomically |
 | Stats | All 14 values and ordering match | Encoded bytes match known vectors | Bounds and invalid values handled correctly |
 | Customizations | Unlock/lock states match | Entry payloads valid | All supported customization operations work |
-| Conversion | Imported/exported values match | Binary forms valid | Six formats and file errors handled |
+| Container codecs | Compressed and binary payloads match | Valid container framing | Profile load/save roundtrips behave correctly |
 | Backup | Restored content equals original | Exact original file bytes restored | Listing, create, restore, failure behavior |
 | Profile discovery | Correct profile candidates | N/A | Platform paths and selection persistence |
 | Stash | Four logical slots match | Slot payloads valid | Get/set/add/clear operations |

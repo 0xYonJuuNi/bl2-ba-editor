@@ -1,7 +1,10 @@
 # Architecture
 ## CLI I/O
 
-The CLI uses filesystem paths for input and output. Standard-input and standard-output streaming modes are intentionally out of scope.
+One-shot commands use filesystem paths for profile input and output. The interactive
+editor uses the terminal for display and keyboard input, but still reads and writes
+the profile through its explicit path. Standard-input and standard-output streaming
+modes remain out of scope.
 
 
 ## Product boundary
@@ -46,7 +49,9 @@ Must not:
 
 ### Application layer
 
-Implemented module: `src/app/`, with the profile use cases in `src/app/profile.rs`.
+Implemented modules: `src/app/`, with profile use cases in `src/app/profile.rs`,
+timestamped backup and exact-byte restore in `src/app/backup.rs`, and the
+interactive editor in `src/app/interactive.rs`.
 
 Responsibilities:
 - Coordinate profile load, mutation, validation, and save.
@@ -54,8 +59,14 @@ Responsibilities:
 - Apply backup-before-write policy where requested.
 - Resolve explicit versus configured profile paths.
 - Return structured results rather than printing.
+- Coordinate interactive session state, explicit save operations, and backup/restore.
+- Require confirmation before quitting a dirty interactive session.
+- Keep interactive Backup limited to the current on-disk file; Restore reloads the
+  restored profile and discards unsaved in-memory edits.
 
-Keep services independent of Clap and terminal presentation.
+Keep profile use cases independent of Clap. Keep interactive session state
+independent of terminal rendering, with terminal I/O isolated in
+`src/app/interactive.rs`.
 
 ### Profile domain and binary layer
 
@@ -115,6 +126,8 @@ src/
   app/
     mod.rs
     profile.rs
+    backup.rs
+    interactive.rs
     stash.rs
     item.rs
   profile/
