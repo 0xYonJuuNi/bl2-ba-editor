@@ -53,15 +53,15 @@ fn spending_and_refunding_change_the_selected_category_and_balance() {
     let mut session = InteractiveSession::from_loaded(&path, &loaded);
 
     session.spend_token().unwrap();
-    assert_eq!(session.data().stats().token_count(0), Some(2));
-    assert_eq!(session.data().stats().values()[0], badass_bonus(2));
-    assert_eq!(session.data().badass_tokens(), 9);
+    assert_eq!(session.data().stats().token_count(0), Some(1));
+    assert_eq!(session.data().stats().values()[0], badass_bonus(1));
+    assert_eq!(session.data().badass_tokens(), 9_989);
     assert!(session.is_dirty());
 
     session.refund_token().unwrap();
-    assert_eq!(session.data().stats().token_count(0), Some(1));
-    assert_eq!(session.data().stats().values()[0], badass_bonus(1));
-    assert_eq!(session.data().badass_tokens(), 10);
+    assert_eq!(session.data().stats().token_count(0), Some(0));
+    assert_eq!(session.data().stats().values()[0], badass_bonus(0));
+    assert_eq!(session.data().badass_tokens(), 9_990);
 }
 
 #[test]
@@ -77,18 +77,18 @@ fn spending_and_refunding_do_not_write_until_save() {
     session.save().unwrap();
     assert!(!session.is_dirty());
     let saved = profile::load_profile(&path).unwrap();
-    assert_eq!(saved.data().stats().token_count(0), Some(2));
-    assert_eq!(saved.data().badass_tokens(), 9);
+    assert_eq!(saved.data().stats().token_count(0), Some(1));
+    assert_eq!(saved.data().badass_tokens(), 9_989);
 
     session.refund_token().unwrap();
     let still_saved = profile::load_profile(&path).unwrap();
-    assert_eq!(still_saved.data().stats().token_count(0), Some(2));
-    assert_eq!(still_saved.data().badass_tokens(), 9);
+    assert_eq!(still_saved.data().stats().token_count(0), Some(1));
+    assert_eq!(still_saved.data().badass_tokens(), 9_989);
 
     session.save().unwrap();
     let restored = profile::load_profile(&path).unwrap();
-    assert_eq!(restored.data().stats().token_count(0), Some(1));
-    assert_eq!(restored.data().badass_tokens(), 10);
+    assert_eq!(restored.data().stats().token_count(0), Some(0));
+    assert_eq!(restored.data().badass_tokens(), 9_990);
 
     fs::remove_dir_all(dir).unwrap();
 }
@@ -108,8 +108,8 @@ fn interactive_backup_and_restore_preserve_bytes_and_reload_state() {
     assert_eq!(fs::read(&backup_path).unwrap(), original);
 
     session.save().unwrap();
-    assert_eq!(session.data().stats().token_count(0), Some(2));
-    assert_eq!(session.data().badass_tokens(), 9);
+    assert_eq!(session.data().stats().token_count(0), Some(1));
+    assert_eq!(session.data().badass_tokens(), 9_989);
 
     // This edit is deliberately unsaved when Restore replaces the file.
     session.spend_token().unwrap();
@@ -118,12 +118,12 @@ fn interactive_backup_and_restore_preserve_bytes_and_reload_state() {
     assert_eq!(restored_path, backup_path);
     assert_eq!(fs::read(&path).unwrap(), original);
     assert!(!session.is_dirty());
-    assert_eq!(session.data().stats().token_count(0), Some(1));
-    assert_eq!(session.data().badass_tokens(), 10);
+    assert_eq!(session.data().stats().token_count(0), Some(0));
+    assert_eq!(session.data().badass_tokens(), 9_990);
 
     let on_disk = profile::load_profile(&path).unwrap();
-    assert_eq!(on_disk.data().stats().token_count(0), Some(1));
-    assert_eq!(on_disk.data().badass_tokens(), 10);
+    assert_eq!(on_disk.data().stats().token_count(0), Some(0));
+    assert_eq!(on_disk.data().badass_tokens(), 9_990);
 
     fs::remove_dir_all(dir).unwrap();
 }
@@ -151,7 +151,9 @@ fn invalid_spend_and_refund_do_not_change_the_session() {
     let loaded = profile::load_profile(&path).unwrap();
     let mut session = InteractiveSession::from_loaded(&path, &loaded);
 
-    for _ in 0..10 {
+    // Spend into category 1 so category 0 remains empty for the refund check.
+    session.select_next();
+    while session.data().badass_tokens() > 0 {
         session.spend_token().unwrap();
     }
     assert_eq!(session.data().badass_tokens(), 0);
@@ -159,10 +161,8 @@ fn invalid_spend_and_refund_do_not_change_the_session() {
     assert!(session.spend_token().is_err());
     assert_eq!(session.data(), &before);
 
-    for _ in 0..5 {
-        session.select_next();
-    }
-    assert_eq!(session.selected(), 5);
+    session.select_previous();
+    assert_eq!(session.selected(), 0);
     assert!(session.refund_token().is_err());
     assert_eq!(session.data(), &before);
 }

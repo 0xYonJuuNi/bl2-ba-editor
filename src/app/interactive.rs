@@ -154,6 +154,47 @@ impl InteractiveSession {
         Ok(())
     }
 
+    /// Refund every token allocated to the selected category.
+    pub fn refund_all_tokens(&mut self) -> Result<()> {
+        let tokens = self
+            .data
+            .stats()
+            .token_count(self.selected)
+            .expect("valid category index");
+        if tokens == 0 {
+            self.message = Some(format!(
+                "No tokens to refund from {}.",
+                self.selected_name()
+            ));
+            return Ok(());
+        }
+
+        self.data.remove_bonus_tokens(self.selected, tokens)?;
+        self.dirty = true;
+        self.message = Some(format!(
+            "Refunded all {tokens} token(s) from {}.",
+            self.selected_name()
+        ));
+        Ok(())
+    }
+
+    /// Invest every available token in the selected category.
+    pub fn invest_all_tokens(&mut self) -> Result<()> {
+        let tokens = self.data.badass_tokens();
+        if tokens == 0 {
+            self.message = Some("No available tokens to invest.".to_string());
+            return Ok(());
+        }
+
+        self.data.add_bonus_tokens(self.selected, tokens)?;
+        self.dirty = true;
+        self.message = Some(format!(
+            "Invested all {tokens} token(s) into {}.",
+            self.selected_name()
+        ));
+        Ok(())
+    }
+
     /// Write the current distribution to the profile file.
     ///
     /// The file is not touched by spending, refunding, or navigating.
@@ -304,6 +345,16 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
                 session.set_message(format!("Cannot spend token: {error:#}"));
             }
         }
+        KeyCode::Char('r') | KeyCode::Char('R') => {
+            if let Err(error) = session.refund_all_tokens() {
+                session.set_message(format!("Cannot refund all tokens: {error:#}"));
+            }
+        }
+        KeyCode::Char('i') | KeyCode::Char('I') => {
+            if let Err(error) = session.invest_all_tokens() {
+                session.set_message(format!("Cannot invest all tokens: {error:#}"));
+            }
+        }
         KeyCode::Char('b') | KeyCode::Char('B') => {
             if let Err(error) = session.backup() {
                 session.set_message(format!("Backup failed: {error:#}"));
@@ -333,7 +384,7 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
 
 const CATEGORY_CARD_HEIGHT: u16 = 3;
 const TOKEN_DIGIT_COUNT: usize = 4;
-const TOKEN_NUMBER_WIDTH: usize = 5;
+const TOKEN_NUMBER_WIDTH: usize = 6;
 const TOKEN_NUMBER_HEIGHT: usize = 5;
 const TOKEN_NUMBER_AREA_HEIGHT: usize = 3;
 const TOKEN_LARGE_NUMBER_AREA_HEIGHT: usize = TOKEN_NUMBER_HEIGHT + 2;
@@ -387,7 +438,9 @@ fn draw_main(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
         return;
     }
 
-    let left_width = if area.width >= 60 {
+    let left_width = if area.width >= 80 {
+        32
+    } else if area.width >= 60 {
         28
     } else {
         (area.width / 3).max(1)
@@ -411,7 +464,7 @@ fn token_number_text(value: u32) -> String {
 }
 
 fn blank_digit_rows() -> [&'static str; TOKEN_NUMBER_HEIGHT] {
-    ["     "; TOKEN_NUMBER_HEIGHT]
+    ["      "; TOKEN_NUMBER_HEIGHT]
 }
 
 fn large_number_lines(value: u32, max_width: usize) -> Option<Vec<String>> {
@@ -447,23 +500,30 @@ fn large_number_lines(value: u32, max_width: usize) -> Option<Vec<String>> {
 
 fn digit_rows(digit: char) -> [&'static str; TOKEN_NUMBER_HEIGHT] {
     match digit {
-        '0' => [" ███ ", "█   █", "     ", "█   █", " ███ "],
-        '1' => ["     ", "    █", "     ", "    █", "     "],
-        '2' => [" ███ ", "    █", " ███ ", "█    ", " ███ "],
-        '3' => [" ███ ", "    █", " ███ ", "    █", " ███ "],
-        '4' => ["     ", "█   █", " ███ ", "    █", "     "],
-        '5' => [" ███ ", "█    ", " ███ ", "    █", " ███ "],
-        '6' => [" ███ ", "█    ", " ███ ", "█   █", " ███ "],
-        '7' => [" ███ ", "    █", "     ", "    █", "     "],
-        '8' => [" ███ ", "█   █", " ███ ", "█   █", " ███ "],
-        '9' => [" ███ ", "█   █", " ███ ", "    █", " ███ "],
+        '0' => ["██████", "█    █", "      ", "█    █", "██████"],
+        '1' => ["     █", "     █", "      ", "     █", "     █"],
+        '2' => [" █████", "     █", " ████ ", "█     ", "█████ "],
+        '3' => [" █████", "     █", " ████ ", "     █", " █████"],
+        '4' => ["█    █", "█    █", " ████ ", "     █", "     █"],
+        '5' => ["█████ ", "█     ", " ████ ", "     █", " █████"],
+        '6' => ["█████ ", "█     ", " ████ ", "█    █", "██████"],
+        '7' => [" █████", "     █", "      ", "     █", "     █"],
+        '8' => ["██████", "█    █", " ████ ", "█    █", "██████"],
+        '9' => ["██████", "█    █", " ████ ", "     █", " █████"],
         _ => unreachable!("token counts contain only decimal digits"),
     }
 }
 
-fn right_align_line(text: &str, width: usize) -> String {
-    let padding = width.saturating_sub(text.chars().count());
-    format!("{}{}", " ".repeat(padding), text)
+fn center_line(text: &str, width: usize) -> String {
+    let available = width.saturating_sub(text.chars().count());
+    let left_padding = available / 2;
+    let right_padding = available - left_padding;
+    format!(
+        "{}{}{}",
+        " ".repeat(left_padding),
+        text,
+        " ".repeat(right_padding)
+    )
 }
 
 fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
@@ -499,7 +559,7 @@ fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
         token_lines.push(Line::from(""));
     }
     for line in number_lines {
-        token_lines.push(Line::from(right_align_line(&line, inner_width)).style(token_text_style));
+        token_lines.push(Line::from(center_line(&line, inner_width)).style(token_text_style));
     }
     for _ in 0..remaining {
         token_lines.push(Line::from(""));
@@ -571,6 +631,7 @@ fn draw_categories(frame: &mut Frame, area: Rect, session: &InteractiveSession) 
     let end = (start + visible).min(STAT_COUNT);
     let values = session.data.stats().values();
     let token_counts = session.data.stats().token_counts();
+    let name_width = usize::from(area.width.saturating_sub(23).clamp(23, 27));
 
     for (item, index) in (start..end).enumerate() {
         let offset = item as u16 * CATEGORY_CARD_HEIGHT;
@@ -603,7 +664,7 @@ fn draw_categories(frame: &mut Frame, area: Rect, session: &InteractiveSession) 
         };
         let marker = if selected { ">" } else { " " };
         let category = format!(
-            "{} {:<27} {:>9.1}% {:>7}",
+            "{} {:<name_width$} {:>9.1}% {:>7}",
             marker, STAT_NAMES[index], values[index], token_counts[index]
         );
         let card = Paragraph::new(category).style(style).block(
@@ -643,7 +704,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
             } else {
                 "  [s] Save  [b] Backup  [u] Restore"
             },
-            "Up/Down select  Left refund  Right spend  b backup  u restore  q quit",
+            "Up/Down select  Left/Right ±1  r refund all  i invest all  b/u file  q quit",
         )
     };
     let confirming = session.is_confirming_quit();
@@ -741,42 +802,50 @@ mod tests {
         assert!(display.contains("AVAILABLE BADASS TOKENS"));
         assert!(display.contains('█'));
         assert!(display.contains("Selected"));
-        assert!(display.contains("Bonus: 1.0%"));
-        assert!(display.contains("Invested: 1 token(s)"));
+        assert!(display.contains("Bonus: 0.0%"));
+        assert!(display.contains("Invested: 0 token(s)"));
         assert!(display.contains("Save"));
         assert!(display.contains("Backup"));
         assert!(display.contains("Restore"));
+        assert!(display.contains("r refund all"));
+        assert!(display.contains("i invest all"));
         for name in STAT_NAMES {
             assert!(display.contains(name), "missing category {name}");
         }
     }
 
     #[test]
-    fn token_number_is_right_aligned_in_four_digit_field() {
+    fn token_number_is_centered_in_four_digit_field() {
         assert_eq!(token_number_text(0), "   0");
         assert_eq!(token_number_text(10), "  10");
         assert_eq!(token_number_text(9_999), "9999");
 
-        assert_eq!(right_align_line("10", 26), format!("{}10", " ".repeat(24)));
-        let aligned = right_align_line(&token_number_text(10), 26);
-        assert_eq!(aligned.chars().count(), 26);
-        assert!(aligned.ends_with("  10"));
+        assert_eq!(
+            center_line("10", 26),
+            format!("{}10{}", " ".repeat(12), " ".repeat(12))
+        );
+        let centered = center_line(&token_number_text(10), 26);
+        assert_eq!(centered.chars().count(), 26);
+        assert_eq!(
+            centered,
+            format!("{}{}{}", " ".repeat(11), "  10", " ".repeat(11))
+        );
     }
 
     #[test]
-    fn maximum_token_number_is_right_aligned_in_buffer() {
+    fn maximum_token_number_is_centered_in_buffer() {
         let mut session = session();
         session.data = session
             .data
             .clone()
             .with_badass_tokens(crate::profile::data::MAX_BADASS_TOKENS);
         let lines = render_lines(&session, 80, 30);
-        let inner = |row: usize| lines[row].chars().skip(1).take(26).collect::<String>();
+        let inner = |row: usize| lines[row].chars().skip(1).take(30).collect::<String>();
         let actual = (6..=10).map(inner).collect::<Vec<_>>();
-        let expected = large_number_lines(crate::profile::data::MAX_BADASS_TOKENS, 26)
+        let expected = large_number_lines(crate::profile::data::MAX_BADASS_TOKENS, 30)
             .unwrap()
             .iter()
-            .map(|line| right_align_line(line, 26))
+            .map(|line| center_line(line, 30))
             .collect::<Vec<_>>();
 
         assert_eq!(actual, expected);
@@ -784,11 +853,12 @@ mod tests {
 
     #[test]
     fn token_number_uses_compact_seven_segment_digits() {
-        let lines = large_number_lines(10, 26).unwrap();
+        let lines = large_number_lines(10, 30).unwrap();
         assert_eq!(lines.len(), TOKEN_NUMBER_HEIGHT);
-        assert!(lines.iter().all(|line| line.chars().count() == 23));
-        assert!(large_number_lines(9_999, 26).is_some());
-        assert!(large_number_lines(9_999, 22).is_none());
+        assert!(lines.iter().all(|line| line.chars().count() == 27));
+        assert!(large_number_lines(9_999, 30).is_some());
+        assert!(large_number_lines(9_999, 27).is_some());
+        assert!(large_number_lines(9_999, 26).is_none());
         assert!(large_number_lines(u32::MAX, 10).is_none());
 
         for digit in '0'..='9' {
@@ -802,15 +872,23 @@ mod tests {
 
         assert_eq!(
             digit_rows('0'),
-            [" ███ ", "█   █", "     ", "█   █", " ███ "]
+            ["██████", "█    █", "      ", "█    █", "██████"]
         );
         assert_eq!(
             digit_rows('1'),
-            ["     ", "    █", "     ", "    █", "     "]
+            ["     █", "     █", "      ", "     █", "     █"]
+        );
+        assert_eq!(
+            digit_rows('4'),
+            ["█    █", "█    █", " ████ ", "     █", "     █"]
+        );
+        assert_eq!(
+            digit_rows('7'),
+            [" █████", "     █", "      ", "     █", "     █"]
         );
         assert_eq!(
             digit_rows('8'),
-            [" ███ ", "█   █", " ███ ", "█   █", " ███ "]
+            ["██████", "█    █", " ████ ", "█    █", "██████"]
         );
     }
 
@@ -818,14 +896,14 @@ mod tests {
     fn token_number_has_one_blank_line_below_it() {
         let session = session();
         let lines = render_lines(&session, 80, 30);
-        let inner = |row: usize| lines[row].chars().skip(1).take(26).collect::<String>();
+        let inner = |row: usize| lines[row].chars().skip(1).take(30).collect::<String>();
 
         assert!(inner(4).contains("AVAILABLE BADASS TOKENS"));
         assert!(inner(5).trim().is_empty());
         let number_rows = (6..=10)
             .map(|row| inner(row).trim().to_string())
             .collect::<Vec<_>>();
-        let expected_rows = large_number_lines(10, 26)
+        let expected_rows = large_number_lines(session.data().badass_tokens(), 30)
             .unwrap()
             .iter()
             .map(|line| line.trim().to_string())
@@ -846,6 +924,8 @@ mod tests {
         assert!(lines.iter().any(|line| line.contains('╭')));
 
         let buffer = render_buffer(&initial, 80, 24);
+        assert_eq!(buffer[(31, 3)].symbol(), "╮");
+        assert_eq!(buffer[(34, 3)].symbol(), "┌");
         assert_eq!(buffer[(0, 1)].fg, MUTED_TEXT);
         assert_eq!(buffer[(0, 23)].fg, MUTED_TEXT);
         assert!(
@@ -892,12 +972,71 @@ mod tests {
             &mut session,
             KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)
         ));
-        assert_eq!(session.data().badass_tokens(), 9);
+        assert_eq!(session.data().badass_tokens(), 9_989);
         assert!(!handle_key(
             &mut session,
             KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)
         ));
-        assert_eq!(session.data().badass_tokens(), 10);
+        assert_eq!(session.data().badass_tokens(), 9_990);
+    }
+
+    #[test]
+    fn bulk_refund_and_invest_keys_move_whole_amounts() {
+        let mut session = session();
+        session.select_next();
+        assert_eq!(session.selected(), 1);
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data().stats().token_count(1), Some(0));
+        assert_eq!(session.data().stats().token_count(0), Some(0));
+        assert_eq!(session.data().badass_tokens(), 9_991);
+        assert!(session.is_dirty());
+
+        let after_refund = session.data().clone();
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data(), &after_refund);
+        assert!(session.message().unwrap().contains("No tokens to refund"));
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data().stats().token_count(1), Some(9_991));
+        assert_eq!(session.data().stats().token_count(0), Some(0));
+        assert_eq!(session.data().badass_tokens(), 0);
+
+        let after_invest = session.data().clone();
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data(), &after_invest);
+        assert!(session.message().unwrap().contains("No available tokens"));
+    }
+
+    #[test]
+    fn refund_all_key_respects_balance_limit() {
+        let mut session = session();
+        session.select_next();
+        session.data = session
+            .data
+            .clone()
+            .with_badass_tokens(crate::profile::data::MAX_BADASS_TOKENS);
+        let before = session.data().clone();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data(), &before);
+        assert!(!session.is_dirty());
+        assert!(session.message().unwrap().contains("maximum of 9999"));
     }
 
     #[test]
@@ -985,8 +1124,8 @@ mod tests {
         assert_ne!(std::fs::read(&path).unwrap(), original);
 
         let saved = profile::load_profile(&path).unwrap();
-        assert_eq!(saved.data().stats().token_count(0), Some(2));
-        assert_eq!(saved.data().badass_tokens(), 9);
+        assert_eq!(saved.data().stats().token_count(0), Some(1));
+        assert_eq!(saved.data().badass_tokens(), 9_989);
 
         std::fs::remove_dir_all(dir).unwrap();
     }

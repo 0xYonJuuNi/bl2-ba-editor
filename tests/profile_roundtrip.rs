@@ -102,12 +102,18 @@ fn transfers_maximum_health_to_badass_tokens() {
     let entries = read_entries(&mut input).unwrap();
 
     let converter = ProfileDataConverter::new();
-    let data = converter.decode_entries(&entries).unwrap();
+    // The fixture starts with a zero allocation; give the first category a
+    // 1.0% bonus so this test can transfer one percentage point.
+    let data = converter
+        .decode_entries(&entries)
+        .unwrap()
+        .with_stat(MAXIMUM_HEALTH_INDEX, 1.0)
+        .unwrap();
     let maximum_health = data.stats().values()[MAXIMUM_HEALTH_INDEX];
     let badass_tokens = data.badass_tokens();
 
     assert_eq!(maximum_health, 1.0);
-    assert_eq!(badass_tokens, 10);
+    assert_eq!(badass_tokens, 9_990);
 
     let updated = data
         .with_stat(MAXIMUM_HEALTH_INDEX, maximum_health - 1.0)
@@ -123,5 +129,5 @@ fn transfers_maximum_health_to_badass_tokens() {
     let second_data = converter.decode_entries(&second_entries).unwrap();
 
     assert_eq!(second_data.stats().values()[MAXIMUM_HEALTH_INDEX], 0.0);
-    assert_eq!(second_data.badass_tokens(), 11);
+    assert_eq!(second_data.badass_tokens(), 9_991);
 }

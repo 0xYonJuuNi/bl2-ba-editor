@@ -36,9 +36,9 @@ fn decoded_stats_keep_exact_category_allocations() {
 
     assert_eq!(
         data.stats().token_counts(),
-        [1, 2, 1, 2, 2, 0, 0, 1, 1, 0, 0, 0, 0, 2]
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
-    assert_eq!(data.badass_tokens(), 10);
+    assert_eq!(data.badass_tokens(), 9_990);
 }
 
 #[test]
@@ -71,30 +71,30 @@ fn adding_and_removing_tokens_spends_and_refunds_the_balance() {
     let mut data = fixture_data();
 
     data.add_bonus_tokens(0, 1).unwrap();
-    assert_eq!(data.stats().token_count(0), Some(2));
-    assert_eq!(data.stats().values()[0], badass_bonus(2));
-    assert_eq!(data.badass_tokens(), 9);
-
-    data.remove_bonus_tokens(0, 1).unwrap();
     assert_eq!(data.stats().token_count(0), Some(1));
     assert_eq!(data.stats().values()[0], badass_bonus(1));
-    assert_eq!(data.badass_tokens(), 10);
+    assert_eq!(data.badass_tokens(), 9_989);
+
+    data.remove_bonus_tokens(0, 1).unwrap();
+    assert_eq!(data.stats().token_count(0), Some(0));
+    assert_eq!(data.stats().values()[0], badass_bonus(0));
+    assert_eq!(data.badass_tokens(), 9_990);
 }
 
 #[test]
 fn percentage_add_and_remove_use_the_formula_and_restore_tokens() {
     let mut data = fixture_data();
-    let increase = badass_bonus(2) - badass_bonus(1);
+    let increase = badass_bonus(1) - badass_bonus(0);
 
     data.add_bonus(0, increase).unwrap();
-    assert_eq!(data.stats().token_count(0), Some(2));
-    assert_eq!(data.stats().values()[0], badass_bonus(2));
-    assert_eq!(data.badass_tokens(), 9);
-
-    data.remove_bonus(0, increase).unwrap();
     assert_eq!(data.stats().token_count(0), Some(1));
     assert_eq!(data.stats().values()[0], badass_bonus(1));
-    assert_eq!(data.badass_tokens(), 10);
+    assert_eq!(data.badass_tokens(), 9_989);
+
+    data.remove_bonus(0, increase).unwrap();
+    assert_eq!(data.stats().token_count(0), Some(0));
+    assert_eq!(data.stats().values()[0], badass_bonus(0));
+    assert_eq!(data.badass_tokens(), 9_990);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn invalid_operations_do_not_mutate_the_profile() {
     assert_eq!(data, before);
     assert!(data.add_bonus(0, 0.7).is_err());
     assert_eq!(data, before);
-    assert!(data.remove_bonus_tokens(5, 1).is_err());
+    assert!(data.remove_bonus_tokens(0, 1).is_err());
     assert_eq!(data, before);
     assert!(data.remove_bonus(0, 2.0).is_err());
     assert_eq!(data, before);
@@ -116,16 +116,16 @@ fn invalid_operations_do_not_mutate_the_profile() {
 fn available_token_balance_is_capped_at_9999() {
     let mut data = fixture_data().with_badass_tokens(MAX_BADASS_TOKENS - 1);
 
-    data.remove_bonus_tokens(0, 1).unwrap();
+    data.remove_bonus_tokens(1, 1).unwrap();
     assert_eq!(data.badass_tokens(), MAX_BADASS_TOKENS);
 
     let before = data.clone();
-    assert!(data.remove_bonus_tokens(1, 1).is_err());
+    assert!(data.remove_bonus_tokens(2, 1).is_err());
     assert_eq!(data, before);
 
     let mut at_maximum = fixture_data().with_badass_tokens(MAX_BADASS_TOKENS);
     let before = at_maximum.clone();
-    assert!(at_maximum.remove_bonus(0, 0.5).is_err());
+    assert!(at_maximum.remove_bonus(1, 0.5).is_err());
     assert_eq!(at_maximum, before);
 }
 

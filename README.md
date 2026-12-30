@@ -22,13 +22,15 @@ tokens are shown in a cyan-accented rounded panel without a background fill on t
 and the 14 categories are shown on the right as larger bordered cards. Cyan accents, muted
 separators, and a pastel-blue selected-card background provide a cohesive visual hierarchy;
 the list scrolls when the terminal is too short to show every card. The token balance uses
-compact 7-segment digits right-aligned in a four-digit field within the expanded token panel when
+5-row, 6-column seven-segment digits centered in a four-digit field within the widened token panel when
 space permits; narrow terminals use bold decimal digits. The panel includes **Right arrow: invest**
 and **Left arrow: refund** hints. The available balance is capped at 9999 tokens.
 
 - **Up/Down** selects a category (wrapping at either end).
 - **Left** refunds one token from the selected category.
 - **Right** spends one available token on the selected category.
+- **r** refunds all tokens allocated to the selected category.
+- **i** invests all available tokens into the selected category.
 - **s**, **F2**, or **Enter** saves the current distribution to the profile file.
 - **b** creates a timestamped backup of the current on-disk profile.
 - **u** restores the newest timestamped backup and reloads the session.
