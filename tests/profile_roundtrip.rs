@@ -1,6 +1,9 @@
 use std::io::Cursor;
 
-use bl2_profile_editor::profile::{reader::read_entries, writer::write_entries};
+use bl2_profile_editor::profile::{
+    container::decompress_profile, converter::ProfileDataConverter, reader::read_entries,
+    writer::write_entries,
+};
 
 #[test]
 fn profile_fixture_can_be_parsed() {
@@ -86,4 +89,39 @@ fn customization_data_roundtrips() {
     let customizations = ProfileCustomizations::new(original.clone());
 
     assert_eq!(customizations.values(), original.as_slice());
+}
+
+#[test]
+fn transfers_maximum_health_to_badass_tokens() {
+    // MAXIMUM_HEALTH is the first of the 14 profile stats.
+    const MAXIMUM_HEALTH_INDEX: usize = 0;
+
+    let compressed = include_bytes!("fixtures/profile1.bin");
+    let uncompressed = decompress_profile(compressed).unwrap();
+    let mut input = Cursor::new(uncompressed.as_slice());
+    let entries = read_entries(&mut input).unwrap();
+
+    let converter = ProfileDataConverter::new();
+    let data = converter.decode_entries(&entries).unwrap();
+    let maximum_health = data.stats().values()[MAXIMUM_HEALTH_INDEX];
+    let badass_tokens = data.badass_tokens();
+
+    assert_eq!(maximum_health, 1.0);
+    assert_eq!(badass_tokens, 10);
+
+    let updated = data
+        .with_stat(MAXIMUM_HEALTH_INDEX, maximum_health - 1.0)
+        .unwrap()
+        .with_badass_tokens(badass_tokens + 1);
+    let updated_entries = converter.encode_entries(&updated, &entries).unwrap();
+
+    let mut output = Vec::new();
+    write_entries(&mut output, &updated_entries).unwrap();
+
+    let mut second_input = Cursor::new(output.as_slice());
+    let second_entries = read_entries(&mut second_input).unwrap();
+    let second_data = converter.decode_entries(&second_entries).unwrap();
+
+    assert_eq!(second_data.stats().values()[MAXIMUM_HEALTH_INDEX], 0.0);
+    assert_eq!(second_data.badass_tokens(), 11);
 }

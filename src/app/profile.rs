@@ -342,3 +342,17 @@ fn apply_value(mut data: ProfileData, name: &str, input: &str) -> Result<Profile
 
     Ok(data)
 }
+
+fn badass_token_removal(tokens: u32) -> f64 {
+    if tokens == 0 {
+        return 0.0;
+    }
+
+    (tokens as f64).powf(0.75)
+        - ((tokens - 1) as f64).powf(0.75)
+}
+
+fn badass_token_addition(tokens: u32) -> f64 {
+    ((tokens + 1) as f64).powf(0.75)
+        - (tokens as f64).powf(0.75)
+}
