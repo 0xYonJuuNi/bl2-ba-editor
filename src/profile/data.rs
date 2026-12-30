@@ -1,6 +1,7 @@
 use super::customizations::ProfileCustomizations;
 use super::stats::{MAX_CATEGORY_TOKENS, ProfileStats, STAT_COUNT, badass_bonus};
 
+pub const MAX_BADASS_TOKENS: u32 = 9_999;
 const BONUS_EPSILON: f64 = 1e-9;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -117,6 +118,10 @@ impl ProfileData {
         let available = self.badass_tokens.checked_add(tokens).ok_or_else(|| {
             anyhow::anyhow!("Badass token balance overflow while refunding {tokens} tokens")
         })?;
+        anyhow::ensure!(
+            available <= MAX_BADASS_TOKENS,
+            "Badass token balance exceeds the maximum of {MAX_BADASS_TOKENS}"
+        );
 
         self.stats = self.stats.clone().with_token_count(index, updated)?;
         self.badass_tokens = available;
@@ -205,6 +210,10 @@ impl ProfileData {
         let available = self.badass_tokens.checked_add(refund).ok_or_else(|| {
             anyhow::anyhow!("Badass token balance overflow while refunding {refund} tokens")
         })?;
+        anyhow::ensure!(
+            available <= MAX_BADASS_TOKENS,
+            "Badass token balance exceeds the maximum of {MAX_BADASS_TOKENS}"
+        );
 
         self.stats = self.stats.clone().with_token_count(index, updated)?;
         self.badass_tokens = available;

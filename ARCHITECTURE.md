@@ -10,7 +10,7 @@ streaming modes remain out of scope.
 
 ## Product boundary
 
-`bl2-profile-editor` is a native Rust CLI for the currently known Borderlands 2 profile and item formats. It is not a generic game-save framework.
+BL2 Badass Editor is a native Rust terminal application for the currently known Borderlands 2 profile and item formats. It is not a generic game-save framework.
 
 The existing Rust profile engine is the foundation. Refactor incrementally and preserve tested behavior.
 

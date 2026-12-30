@@ -1,19 +1,23 @@
 use std::io::Cursor;
 
-use bl2_profile_editor::profile::{
+use bl2_ba_editor::profile::{
     container::decompress_profile,
     converter::ProfileDataConverter,
-    data::ProfileData,
+    data::{MAX_BADASS_TOKENS, ProfileData},
+    entry::{EntryValue, ProfileEntry},
     reader::read_entries,
     stats::{ProfileStats, badass_bonus, decode, encode},
 };
 
-fn fixture_data() -> ProfileData {
+fn fixture_entries() -> Vec<ProfileEntry> {
     let uncompressed = decompress_profile(include_bytes!("fixtures/profile1.bin")).unwrap();
     let mut input = Cursor::new(uncompressed);
-    let entries = read_entries(&mut input).unwrap();
+    read_entries(&mut input).unwrap()
+}
+
+fn fixture_data() -> ProfileData {
     ProfileDataConverter::new()
-        .decode_entries(&entries)
+        .decode_entries(&fixture_entries())
         .unwrap()
 }
 
@@ -106,4 +110,40 @@ fn invalid_operations_do_not_mutate_the_profile() {
     assert_eq!(data, before);
     assert!(data.remove_bonus(0, 2.0).is_err());
     assert_eq!(data, before);
+}
+
+#[test]
+fn available_token_balance_is_capped_at_9999() {
+    let mut data = fixture_data().with_badass_tokens(MAX_BADASS_TOKENS - 1);
+
+    data.remove_bonus_tokens(0, 1).unwrap();
+    assert_eq!(data.badass_tokens(), MAX_BADASS_TOKENS);
+
+    let before = data.clone();
+    assert!(data.remove_bonus_tokens(1, 1).is_err());
+    assert_eq!(data, before);
+
+    let mut at_maximum = fixture_data().with_badass_tokens(MAX_BADASS_TOKENS);
+    let before = at_maximum.clone();
+    assert!(at_maximum.remove_bonus(0, 0.5).is_err());
+    assert_eq!(at_maximum, before);
+}
+
+#[test]
+fn profile_codec_rejects_balances_above_9999() {
+    let mut entries = fixture_entries();
+    let token_entry = entries.iter_mut().find(|entry| entry.id == 138).unwrap();
+    token_entry.set_value(EntryValue::Int32(MAX_BADASS_TOKENS + 1));
+    assert!(
+        ProfileDataConverter::new()
+            .decode_entries(&entries)
+            .is_err()
+    );
+
+    let data = fixture_data().with_badass_tokens(MAX_BADASS_TOKENS + 1);
+    assert!(
+        ProfileDataConverter::new()
+            .encode_entries(&data, &fixture_entries())
+            .is_err()
+    );
 }

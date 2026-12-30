@@ -1,16 +1,16 @@
 [package]
-name = "bl2-profile-editor"
+name = "bl2-ba-editor"
 version = "0.1.0"
 edition = "2024"
-description = "Native Rust Borderlands 2 Profile Editor"
+description = "BL2 Badass Editor"
 license = "MIT"
 
 [[bin]]
-name = "bl2"
+name = "bl2-ba-editor"
 path = "src/main.rs"
 
 [lib]
-name = "bl2_profile_editor"
+name = "bl2_ba_editor"
 path = "src/lib.rs"
 
 [dependencies]

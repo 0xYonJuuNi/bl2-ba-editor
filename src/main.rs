@@ -2,7 +2,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::Result;
 
-use bl2_profile_editor::app::interactive;
+use bl2_ba_editor::app::interactive;
 
 fn main() -> Result<()> {
     let path = profile_path(std::env::args_os().skip(1))?;
@@ -26,7 +26,7 @@ fn profile_path(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf> {
 }
 
 fn usage_error() -> anyhow::Error {
-    anyhow::anyhow!("Usage: bl2 [--file] <profile>")
+    anyhow::anyhow!("Usage: bl2-ba-editor [--file] <profile>")
 }
 
 #[cfg(test)]

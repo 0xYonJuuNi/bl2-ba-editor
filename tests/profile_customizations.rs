@@ -1,11 +1,11 @@
-use bl2_profile_editor::profile::{
+use bl2_ba_editor::profile::{
     converter::ProfileDataConverter,
     customizations::{DEFAULT_CUSTOMIZATION_LENGTH, ProfileCustomizations},
     entry::{EntryValue, ProfileEntry},
     stats::ProfileStats,
 };
 
-fn test_data() -> bl2_profile_editor::profile::data::ProfileData {
+fn test_data() -> bl2_ba_editor::profile::data::ProfileData {
     ProfileData::new(
         52,
         ProfileStats::min(),
@@ -15,7 +15,7 @@ fn test_data() -> bl2_profile_editor::profile::data::ProfileData {
     )
 }
 
-use bl2_profile_editor::profile::data::ProfileData;
+use bl2_ba_editor::profile::data::ProfileData;
 
 #[test]
 fn encode_and_decode_customizations() {

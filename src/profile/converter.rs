@@ -1,8 +1,8 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 use super::{
     customizations::{CUSTOMIZATIONS_ENTRY_ID, ProfileCustomizations},
-    data::ProfileData,
+    data::{MAX_BADASS_TOKENS, ProfileData},
     entry::{EntryValue, ProfileEntry},
     golden_keys, stats,
 };
@@ -44,6 +44,10 @@ impl ProfileDataConverter {
             EntryValue::Int32(value) => *value,
             _ => bail!("Badass Tokens entry has incorrect data type"),
         };
+        ensure!(
+            badass_tokens <= MAX_BADASS_TOKENS,
+            "Badass Tokens entry exceeds the maximum of {MAX_BADASS_TOKENS}"
+        );
 
         let customizations =
             ProfileCustomizations::new(match &get_entry(entries, CUSTOMIZATIONS_ENTRY_ID)?.value {
@@ -65,6 +69,10 @@ impl ProfileDataConverter {
         data: &ProfileData,
         entries: &[ProfileEntry],
     ) -> Result<Vec<ProfileEntry>> {
+        ensure!(
+            data.badass_tokens() <= MAX_BADASS_TOKENS,
+            "Badass token balance exceeds the maximum of {MAX_BADASS_TOKENS}"
+        );
         let mut result = entries.to_vec();
 
         set_entry(

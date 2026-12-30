@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use bl2_profile_editor::profile::{reader::read_entries, writer::write_entries};
+use bl2_ba_editor::profile::{reader::read_entries, writer::write_entries};
 
 #[test]
 fn untouched_records_are_written_byte_for_byte() {
@@ -28,7 +28,7 @@ fn modifying_one_entry_preserves_other_original_records() {
 
     let mut input = Cursor::new(original);
     let mut entries = read_entries(&mut input).expect("read entries");
-    entries[0].set_value(bl2_profile_editor::profile::entry::EntryValue::Int32(99));
+    entries[0].set_value(bl2_ba_editor::profile::entry::EntryValue::Int32(99));
 
     let mut output = Vec::new();
     write_entries(&mut output, &entries).expect("write entries");

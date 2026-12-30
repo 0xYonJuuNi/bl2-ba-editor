@@ -1,4 +1,4 @@
-use bl2_profile_editor::profile::golden_keys::{decode, encode};
+use bl2_ba_editor::profile::golden_keys::{decode, encode};
 
 #[test]
 fn encode_small() {

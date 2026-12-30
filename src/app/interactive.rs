@@ -332,6 +332,13 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
 }
 
 const CATEGORY_CARD_HEIGHT: u16 = 3;
+const TOKEN_DIGIT_COUNT: usize = 4;
+const TOKEN_NUMBER_WIDTH: usize = 5;
+const TOKEN_NUMBER_HEIGHT: usize = 5;
+const TOKEN_NUMBER_AREA_HEIGHT: usize = 3;
+const TOKEN_LARGE_NUMBER_AREA_HEIGHT: usize = TOKEN_NUMBER_HEIGHT + 2;
+const TOKEN_COMPACT_PANEL_HEIGHT: u16 = TOKEN_NUMBER_AREA_HEIGHT as u16 + 5;
+const TOKEN_LARGE_PANEL_HEIGHT: u16 = TOKEN_LARGE_NUMBER_AREA_HEIGHT as u16 + 5;
 const TOKEN_FOREGROUND: Color = Color::Cyan;
 const MUTED_TEXT: Color = Color::Gray;
 const SELECTED_BACKGROUND: Color = Color::Rgb(173, 216, 230);
@@ -363,7 +370,7 @@ fn draw_header(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
     }
     let separator = "─".repeat(area.width.saturating_sub(1) as usize);
     let header = Paragraph::new(vec![
-        Line::from("BL2 Badass Distribution").style(
+        Line::from("BL2 Badass Editor").style(
             Style::default()
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
@@ -399,24 +406,107 @@ fn draw_main(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
     draw_categories(frame, chunks[2], session);
 }
 
+fn token_number_text(value: u32) -> String {
+    format!("{value:>width$}", width = TOKEN_DIGIT_COUNT)
+}
+
+fn blank_digit_rows() -> [&'static str; TOKEN_NUMBER_HEIGHT] {
+    ["     "; TOKEN_NUMBER_HEIGHT]
+}
+
+fn large_number_lines(value: u32, max_width: usize) -> Option<Vec<String>> {
+    let digits = token_number_text(value);
+    let width = digits.len() * TOKEN_NUMBER_WIDTH + digits.len().saturating_sub(1);
+    if width > max_width {
+        return None;
+    }
+
+    let glyphs = digits
+        .chars()
+        .map(|digit| {
+            if digit == ' ' {
+                blank_digit_rows()
+            } else {
+                digit_rows(digit)
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut lines = Vec::with_capacity(TOKEN_NUMBER_HEIGHT);
+    for row in 0..TOKEN_NUMBER_HEIGHT {
+        let mut line = String::new();
+        for (index, glyph) in glyphs.iter().enumerate() {
+            if index > 0 {
+                line.push(' ');
+            }
+            line.push_str(glyph[row]);
+        }
+        lines.push(line);
+    }
+    Some(lines)
+}
+
+fn digit_rows(digit: char) -> [&'static str; TOKEN_NUMBER_HEIGHT] {
+    match digit {
+        '0' => [" ███ ", "█   █", "     ", "█   █", " ███ "],
+        '1' => ["     ", "    █", "     ", "    █", "     "],
+        '2' => [" ███ ", "    █", " ███ ", "█    ", " ███ "],
+        '3' => [" ███ ", "    █", " ███ ", "    █", " ███ "],
+        '4' => ["     ", "█   █", " ███ ", "    █", "     "],
+        '5' => [" ███ ", "█    ", " ███ ", "    █", " ███ "],
+        '6' => [" ███ ", "█    ", " ███ ", "█   █", " ███ "],
+        '7' => [" ███ ", "    █", "     ", "    █", "     "],
+        '8' => [" ███ ", "█   █", " ███ ", "█   █", " ███ "],
+        '9' => [" ███ ", "█   █", " ███ ", "    █", " ███ "],
+        _ => unreachable!("token counts contain only decimal digits"),
+    }
+}
+
+fn right_align_line(text: &str, width: usize) -> String {
+    let padding = width.saturating_sub(text.chars().count());
+    format!("{}{}", " ".repeat(padding), text)
+}
+
 fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
     if area.width == 0 || area.height == 0 {
         return;
     }
 
+    let number = session.data.badass_tokens();
+    let inner_width = area.width.saturating_sub(2) as usize;
+    let large_lines = large_number_lines(number, inner_width);
+    let (number_lines, number_area_height, token_panel_height) = match large_lines {
+        Some(lines) => (
+            lines,
+            TOKEN_LARGE_NUMBER_AREA_HEIGHT,
+            TOKEN_LARGE_PANEL_HEIGHT,
+        ),
+        None => (
+            vec![token_number_text(number)],
+            TOKEN_NUMBER_AREA_HEIGHT,
+            TOKEN_COMPACT_PANEL_HEIGHT,
+        ),
+    };
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(5), Constraint::Min(1)])
+        .constraints([Constraint::Length(token_panel_height), Constraint::Min(1)])
         .split(area);
     let token_style = Style::default().fg(TOKEN_FOREGROUND);
     let token_text_style = token_style.add_modifier(Modifier::BOLD);
-    let tokens = Paragraph::new(vec![
-        Line::from("AVAILABLE BADASS TOKENS").style(token_text_style),
-        Line::from(format!("{:>6}", session.data.badass_tokens())).style(token_text_style),
-        Line::from("Right arrow: invest").style(token_style),
-    ])
-    .style(token_style)
-    .block(
+    let mut token_lines = vec![Line::from("AVAILABLE BADASS TOKENS").style(token_text_style)];
+    let vertical_padding = number_area_height.saturating_sub(number_lines.len()) / 2;
+    let remaining = number_area_height.saturating_sub(vertical_padding + number_lines.len());
+    for _ in 0..vertical_padding {
+        token_lines.push(Line::from(""));
+    }
+    for line in number_lines {
+        token_lines.push(Line::from(right_align_line(&line, inner_width)).style(token_text_style));
+    }
+    for _ in 0..remaining {
+        token_lines.push(Line::from(""));
+    }
+    token_lines.push(Line::from("Right arrow: invest").style(token_style));
+    token_lines.push(Line::from("Left arrow: refund").style(token_style));
+    let tokens = Paragraph::new(token_lines).style(token_style).block(
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
@@ -571,7 +661,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
     let controls_style = if confirming && session.message.is_some() {
         Style::default().fg(Color::Red)
     } else {
-        Style::default().fg(Color::DarkGray)
+        Style::default().fg(MUTED_TEXT)
     };
     let footer = Paragraph::new(vec![
         Line::from(separator).style(Style::default().fg(Color::DarkGray)),
@@ -601,7 +691,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "bl2-save-dialog-test-{}-{nonce}",
+            "bl2-ba-editor-save-dialog-test-{}-{nonce}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
@@ -647,8 +737,9 @@ mod tests {
         let session = session();
         let display = render_lines(&session, 80, 60).join("\n");
 
+        assert!(display.contains("BL2 Badass Editor"));
         assert!(display.contains("AVAILABLE BADASS TOKENS"));
-        assert!(display.contains("10"));
+        assert!(display.contains('█'));
         assert!(display.contains("Selected"));
         assert!(display.contains("Bonus: 1.0%"));
         assert!(display.contains("Invested: 1 token(s)"));
@@ -658,6 +749,91 @@ mod tests {
         for name in STAT_NAMES {
             assert!(display.contains(name), "missing category {name}");
         }
+    }
+
+    #[test]
+    fn token_number_is_right_aligned_in_four_digit_field() {
+        assert_eq!(token_number_text(0), "   0");
+        assert_eq!(token_number_text(10), "  10");
+        assert_eq!(token_number_text(9_999), "9999");
+
+        assert_eq!(right_align_line("10", 26), format!("{}10", " ".repeat(24)));
+        let aligned = right_align_line(&token_number_text(10), 26);
+        assert_eq!(aligned.chars().count(), 26);
+        assert!(aligned.ends_with("  10"));
+    }
+
+    #[test]
+    fn maximum_token_number_is_right_aligned_in_buffer() {
+        let mut session = session();
+        session.data = session
+            .data
+            .clone()
+            .with_badass_tokens(crate::profile::data::MAX_BADASS_TOKENS);
+        let lines = render_lines(&session, 80, 30);
+        let inner = |row: usize| lines[row].chars().skip(1).take(26).collect::<String>();
+        let actual = (6..=10).map(inner).collect::<Vec<_>>();
+        let expected = large_number_lines(crate::profile::data::MAX_BADASS_TOKENS, 26)
+            .unwrap()
+            .iter()
+            .map(|line| right_align_line(line, 26))
+            .collect::<Vec<_>>();
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn token_number_uses_compact_seven_segment_digits() {
+        let lines = large_number_lines(10, 26).unwrap();
+        assert_eq!(lines.len(), TOKEN_NUMBER_HEIGHT);
+        assert!(lines.iter().all(|line| line.chars().count() == 23));
+        assert!(large_number_lines(9_999, 26).is_some());
+        assert!(large_number_lines(9_999, 22).is_none());
+        assert!(large_number_lines(u32::MAX, 10).is_none());
+
+        for digit in '0'..='9' {
+            let rows = digit_rows(digit);
+            assert_eq!(rows.len(), TOKEN_NUMBER_HEIGHT);
+            assert!(
+                rows.iter()
+                    .all(|row| row.chars().count() == TOKEN_NUMBER_WIDTH)
+            );
+        }
+
+        assert_eq!(
+            digit_rows('0'),
+            [" ███ ", "█   █", "     ", "█   █", " ███ "]
+        );
+        assert_eq!(
+            digit_rows('1'),
+            ["     ", "    █", "     ", "    █", "     "]
+        );
+        assert_eq!(
+            digit_rows('8'),
+            [" ███ ", "█   █", " ███ ", "█   █", " ███ "]
+        );
+    }
+
+    #[test]
+    fn token_number_has_one_blank_line_below_it() {
+        let session = session();
+        let lines = render_lines(&session, 80, 30);
+        let inner = |row: usize| lines[row].chars().skip(1).take(26).collect::<String>();
+
+        assert!(inner(4).contains("AVAILABLE BADASS TOKENS"));
+        assert!(inner(5).trim().is_empty());
+        let number_rows = (6..=10)
+            .map(|row| inner(row).trim().to_string())
+            .collect::<Vec<_>>();
+        let expected_rows = large_number_lines(10, 26)
+            .unwrap()
+            .iter()
+            .map(|line| line.trim().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(number_rows, expected_rows);
+        assert!(inner(11).trim().is_empty());
+        assert!(inner(12).contains("Right arrow: invest"));
+        assert!(inner(13).contains("Left arrow: refund"));
     }
 
     #[test]
@@ -671,6 +847,7 @@ mod tests {
 
         let buffer = render_buffer(&initial, 80, 24);
         assert_eq!(buffer[(0, 1)].fg, MUTED_TEXT);
+        assert_eq!(buffer[(0, 23)].fg, MUTED_TEXT);
         assert!(
             buffer
                 .content()

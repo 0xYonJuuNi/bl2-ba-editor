@@ -4,7 +4,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use bl2_profile_editor::{
+use bl2_ba_editor::{
     app::{interactive::InteractiveSession, profile},
     profile::stats::badass_bonus,
 };
@@ -19,7 +19,7 @@ fn temp_profile() -> (PathBuf, PathBuf) {
         .unwrap()
         .as_nanos();
     let dir = std::env::temp_dir().join(format!(
-        "bl2-interactive-test-{}-{nonce}",
+        "bl2-ba-editor-interactive-test-{}-{nonce}",
         std::process::id()
     ));
     fs::create_dir_all(&dir).unwrap();

@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use bl2_profile_editor::profile::{
+use bl2_ba_editor::profile::{
     container::decompress_profile, converter::ProfileDataConverter, reader::read_entries,
     writer::write_entries,
 };
@@ -48,8 +48,8 @@ fn profile_fixture_is_byte_identical_after_roundtrip() {
     );
 }
 
-use bl2_profile_editor::profile::customizations::{CUSTOMIZATIONS_ENTRY_ID, ProfileCustomizations};
-use bl2_profile_editor::profile::entry::EntryValue;
+use bl2_ba_editor::profile::customizations::{CUSTOMIZATIONS_ENTRY_ID, ProfileCustomizations};
+use bl2_ba_editor::profile::entry::EntryValue;
 
 #[test]
 fn profile_fixture_contains_customizations() {

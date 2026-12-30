@@ -1,14 +1,15 @@
-# BL2 Profile Editor (Rust)
+# BL2 Badass Editor
 
-Offline, native Borderlands 2 profile editor. No GUI, Java runtime, Gradle, or network
-connection is required at runtime. The interactive interface is rendered with Ratatui.
+BL2 Badass Editor is an offline, native Borderlands 2 profile editor. No GUI, Java
+runtime, Gradle, or network connection is required at runtime. The interactive interface
+is rendered with Ratatui.
 
 ## Run
 
 ```text
-bl2 <profile>
-bl2 --file <profile>
-bl2 -f <profile>
+bl2-ba-editor <profile>
+bl2-ba-editor --file <profile>
+bl2-ba-editor -f <profile>
 ```
 
 The application starts directly in the interactive editor. There are no one-shot
@@ -16,11 +17,14 @@ subcommands; backup and restore are available as controls inside the editor.
 
 ## Interactive editor
 
-For example, `bl2 --file profile.bin` opens the distribution editor. Available badass
+For example, `bl2-ba-editor --file profile.bin` opens the distribution editor. Available badass
 tokens are shown in a cyan-accented rounded panel without a background fill on the left,
 and the 14 categories are shown on the right as larger bordered cards. Cyan accents, muted
 separators, and a pastel-blue selected-card background provide a cohesive visual hierarchy;
-the list scrolls when the terminal is too short to show every card.
+the list scrolls when the terminal is too short to show every card. The token balance uses
+compact 7-segment digits right-aligned in a four-digit field within the expanded token panel when
+space permits; narrow terminals use bold decimal digits. The panel includes **Right arrow: invest**
+and **Left arrow: refund** hints. The available balance is capped at 9999 tokens.
 
 - **Up/Down** selects a category (wrapping at either end).
 - **Left** refunds one token from the selected category.
