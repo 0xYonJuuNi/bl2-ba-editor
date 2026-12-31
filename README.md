@@ -59,13 +59,6 @@ unsaved edits are discarded.
 
 File-based I/O is used for profile persistence. Interactive mode requires a terminal.
 
-## Project documents
-
-- [Architecture](ARCHITECTURE.md)
-- [Porting plan and feature checklist](PORTING.md)
-- [Compatibility and verification contract](COMPATIBILITY.md)
-- [Contributing and local checks](CONTRIBUTING.md)
-
 ## Build
 
 Requires a Rust toolchain. Build and test offline with `cargo build --offline` and
