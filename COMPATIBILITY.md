@@ -91,13 +91,11 @@ Expected outputs must be checked into the repository. Do not generate the expect
 
 ## Required fixture policy
 
-Keep the current four shared profile fixtures:
+Keep the current two shared profile fixtures:
 - `profile1.bin`
 - `profile1.bin.uncompressed`
-- `profile1.json`
-- `profile_data1.json`
 
-The uploaded Java and Rust archives contain byte-identical copies of these four files. Preserve them as baseline fixtures.
+The uploaded Java and Rust archives contain byte-identical copies of these two files. Preserve them as baseline fixtures.
 
 Add separate fixture sets for:
 - Valid and malformed entry records.
