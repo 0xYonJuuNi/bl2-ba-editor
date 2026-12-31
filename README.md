@@ -1,8 +1,6 @@
 # BL2 Badass Editor
 
-BL2 Badass Editor is an offline, native Borderlands 2 profile editor. No GUI, Java
-runtime, Gradle, or network connection is required at runtime. The interactive interface
-is rendered with Ratatui.
+BL2 Badass Editor is an offline, native Borderlands 2 profile editor written in Rust. The interactive comand-line interface is rendered with Ratatui.
 
 ## Run
 
