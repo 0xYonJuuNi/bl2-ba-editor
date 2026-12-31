@@ -526,7 +526,7 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
                 session.set_message(format!("Restore failed: {error:#}"));
             }
         }
-        KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Enter => {
+        KeyCode::Char('s') => {
             if let Err(error) = session.save() {
                 session.set_message(format!("Save failed: {error:#}"));
             }
@@ -1339,6 +1339,42 @@ mod tests {
         assert!(!handle_key(
             &mut session,
             KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data(), &before);
+        assert!(session.is_dirty());
+        assert_eq!(std::fs::read(session.path()).unwrap(), original);
+        assert!(backup::list_backups(session.path()).unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn uppercase_s_does_not_save_the_profile() {
+        let (mut session, dir) = temp_session();
+        session.spend_token().unwrap();
+        let before = session.data().clone();
+        let original = std::fs::read(session.path()).unwrap();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('S'), KeyModifiers::NONE)
+        ));
+        assert_eq!(session.data(), &before);
+        assert!(session.is_dirty());
+        assert_eq!(std::fs::read(session.path()).unwrap(), original);
+        assert!(backup::list_backups(session.path()).unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn enter_does_not_save_the_profile_outside_the_restore_dialog() {
+        let (mut session, dir) = temp_session();
+        session.spend_token().unwrap();
+        let before = session.data().clone();
+        let original = std::fs::read(session.path()).unwrap();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)
         ));
         assert_eq!(session.data(), &before);
         assert!(session.is_dirty());
