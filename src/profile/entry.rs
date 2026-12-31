@@ -1,6 +1,4 @@
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileEntryDataType {
     Int32,
     String,
@@ -32,7 +30,7 @@ impl ProfileEntryDataType {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum EntryValue {
     Int32(u32),
     String(String),
@@ -53,7 +51,7 @@ impl EntryValue {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProfileEntry {
     pub entry_type: u8,
     pub id: i32,
@@ -63,11 +61,9 @@ pub struct ProfileEntry {
 
     /// Exact serialized record bytes, including marker, header, payload and separator.
     /// `None` for entries created by the application.
-    #[serde(default)]
     pub original_record: Option<Vec<u8>>,
 
     /// Set whenever the semantic value is deliberately changed.
-    #[serde(default)]
     pub modified: bool,
 }
 
