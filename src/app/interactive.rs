@@ -1245,7 +1245,7 @@ mod tests {
         assert!(
             scrolled_lines
                 .iter()
-                .any(|line| line.contains("CRITICAL_HIT_DAMAGE"))
+                .any(|line| line.contains("Critical Hit Damage"))
         );
     }
 

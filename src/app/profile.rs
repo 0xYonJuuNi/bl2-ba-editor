@@ -23,20 +23,20 @@ use crate::profile::{
 };
 
 pub const STAT_NAMES: [&str; STAT_COUNT] = [
-    "MAXIMUM_HEALTH",
-    "SHIELD_CAPACITY",
-    "SHIELD_RECHARGE_DELAY",
-    "SHIELD_RECHARGE_RATE",
-    "MELEE_DAMAGE",
-    "GRENADE_DAMAGE",
-    "GUN_ACCURACY",
-    "GUN_DAMAGE",
-    "FIRE_RATE",
-    "RECOIL_REDUCTION",
-    "RELOAD_SPEED",
-    "ELEMENTAL_EFFECT_CHANCE",
-    "ELEMENTAL_EFFECT_DAMAGE",
-    "CRITICAL_HIT_DAMAGE",
+    "Maximum Health",
+    "Shield Capacity",
+    "Shield Recharge Delay",
+    "Shield Recharge Rate",
+    "Melee Damage",
+    "Grenade Damage",
+    "Gun Accuracy",
+    "Gun Damage",
+    "Fire Rate",
+    "Recoil Reduction",
+    "Reload Speed",
+    "Elemental Effect Chance",
+    "Elemental Effect Damage",
+    "Critical Hit Damage",
 ];
 
 /// A profile loaded from disk and decoded into its domain representation.
