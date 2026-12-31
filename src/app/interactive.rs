@@ -770,7 +770,7 @@ fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
         .fg(Color::Cyan)
         .add_modifier(Modifier::BOLD);
     let details = Paragraph::new(vec![
-        Line::from("Selected").style(accent_style),
+        Line::from("").style(accent_style),
         Line::from(session.selected_name()).style(accent_style),
         Line::from(format!("Bonus: {:.1}%", values[session.selected]))
             .style(Style::default().fg(Color::White)),
@@ -1041,7 +1041,7 @@ mod tests {
         assert!(display.contains("Available Badass Tokens"));
         assert!(!display.contains("AVAILABLE BADASS TOKENS"));
         assert!(display.contains('█'));
-        assert!(display.contains("Selected"));
+        assert!(!display.contains("Selected"));
         assert!(display.contains("Bonus: 0.0%"));
         assert!(display.contains("Invested: 0 token(s)"));
         assert!(display.contains("Save"));
