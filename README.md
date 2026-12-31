@@ -40,7 +40,7 @@ space permits; narrow terminals use bold decimal digits. The panel includes **[R
 - **Right** spends one available token on the selected category.
 - **r** refunds all tokens allocated to the selected category.
 - **i** invests all available tokens into the selected category.
-- **s**, **F2**, or **Enter** saves the current distribution to the profile file and automatically
+- **s**, **S**, or **Enter** saves the current distribution to the profile file and automatically
   creates a timestamped backup of the current on-disk profile first.
 - **B** creates a timestamped backup of the current on-disk profile.
 - **R** lists all timestamped backups in an overlay with bracketed UTC `YYYY-MM-DD HH:MM` date prefixes.
