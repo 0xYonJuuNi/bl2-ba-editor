@@ -6,7 +6,11 @@ use std::{
 
 use bl2_ba_editor::{
     app::{interactive::InteractiveSession, profile},
-    profile::stats::badass_bonus,
+    profile::{
+        container::{compress_profile, decompress_profile},
+        data::MAX_BADASS_TOKENS,
+        stats::badass_bonus,
+    },
 };
 
 fn fixture_path() -> PathBuf {
@@ -141,6 +145,25 @@ fn restore_without_a_backup_leaves_the_session_untouched() {
     assert_eq!(session.data(), &before);
     assert!(session.is_dirty());
     assert_eq!(fs::read(&path).unwrap(), original);
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn opening_profile_with_oversized_token_balance_fails_before_terminal_initialization() {
+    let (dir, path) = temp_profile();
+    let mut uncompressed = decompress_profile(&fs::read(&path).unwrap()).unwrap();
+    uncompressed[602..606].copy_from_slice(&(MAX_BADASS_TOKENS + 1).to_be_bytes());
+    fs::write(&path, compress_profile(&uncompressed).unwrap()).unwrap();
+
+    let error = bl2_ba_editor::app::interactive::run(&path).unwrap_err();
+    let message = format!("{error:#}");
+    let expected = format!("Badass Tokens entry exceeds the maximum of {MAX_BADASS_TOKENS}");
+    assert!(message.contains(&expected), "{message}");
+    assert!(
+        !message.contains("Interactive mode requires a terminal"),
+        "{message}"
+    );
 
     fs::remove_dir_all(dir).unwrap();
 }

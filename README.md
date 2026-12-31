@@ -42,8 +42,9 @@ space permits; narrow terminals use bold decimal digits. The panel includes **[R
 - **i** invests all available tokens into the selected category.
 - **s**, **F2**, or **Enter** saves the current distribution to the profile file.
 - **B** creates a timestamped backup of the current on-disk profile.
-- **R** lists all timestamped backups in an overlay. Use **Up/Down** to select one,
-  **Enter** to restore it, and **Esc** or **q** to cancel.
+- **R** lists all timestamped backups in an overlay with bracketed UTC `YYYY-MM-DD HH:MM` date prefixes.
+  Use **Up/Down** to select one, **Enter** to restore it, **d** to delete the selected backup,
+  and **Esc** or **q** to cancel.
 - **u** restores the newest timestamped backup directly and reloads the session.
 - **q**, **Esc**, or **Ctrl+C** quits. With unsaved changes, the dialog asks
   **“Do you want to save your changes?”**: **y (Yes)** saves and quits, **n (No)**

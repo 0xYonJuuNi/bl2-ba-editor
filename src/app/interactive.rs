@@ -294,6 +294,39 @@ impl InteractiveSession {
         Ok(restored)
     }
 
+    /// Delete the backup currently selected in the restore dialog.
+    ///
+    /// Deletion does not change the profile or its unsaved in-memory edits. The
+    /// dialog remains open while other backups remain and closes after the last
+    /// one is deleted.
+    pub fn delete_selected_backup(&mut self) -> Result<PathBuf> {
+        let backup = self
+            .restore_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.backups.get(dialog.selected))
+            .cloned()
+            .context("No backup selected")?;
+        let deleted = backup::delete_backup(&self.path, &backup)?;
+        let mut no_backups_remain = false;
+        if let Some(dialog) = self.restore_dialog.as_mut() {
+            dialog.backups.retain(|candidate| candidate != &deleted);
+            if dialog.backups.is_empty() {
+                no_backups_remain = true;
+            } else {
+                dialog.selected = dialog.selected.min(dialog.backups.len() - 1);
+            }
+        }
+        if no_backups_remain {
+            self.restore_dialog = None;
+        }
+        self.message = Some(if no_backups_remain {
+            format!("Deleted backup: {}; no backups remain.", deleted.display())
+        } else {
+            format!("Deleted backup: {}", deleted.display())
+        });
+        Ok(deleted)
+    }
+
     /// Restore the newest timestamped backup and reload the session from disk.
     ///
     /// Restoring replaces the on-disk profile, so any unsaved in-memory changes
@@ -322,12 +355,12 @@ impl InteractiveSession {
 
 /// Run the interactive editor until the user quits.
 pub fn run(path: &Path) -> Result<()> {
+    let mut session = InteractiveSession::load(path)?;
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "Interactive mode requires a terminal"
     );
 
-    let mut session = InteractiveSession::load(path)?;
     let _terminal_guard = TerminalGuard::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend).context("Cannot initialize Ratatui terminal")?;
@@ -409,6 +442,12 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
             KeyCode::Enter => {
                 if let Err(error) = session.restore_selected_backup() {
                     session.set_message(format!("Restore failed: {error:#}"));
+                }
+                false
+            }
+            KeyCode::Char('d') => {
+                if let Err(error) = session.delete_selected_backup() {
+                    session.set_message(format!("Delete failed: {error:#}"));
                 }
                 false
             }
@@ -502,8 +541,8 @@ const CATEGORY_CARD_HEIGHT: u16 = 3;
 const TOKEN_DIGIT_COUNT: usize = 6;
 const TOKEN_NUMBER_WIDTH: usize = 5;
 const TOKEN_NUMBER_HEIGHT: usize = 5;
-const TOKEN_NUMBER_AREA_HEIGHT: usize = 3;
-const TOKEN_LARGE_NUMBER_AREA_HEIGHT: usize = TOKEN_NUMBER_HEIGHT + 2;
+const TOKEN_NUMBER_AREA_HEIGHT: usize = 4;
+const TOKEN_LARGE_NUMBER_AREA_HEIGHT: usize = TOKEN_NUMBER_HEIGHT + 3;
 const TOKEN_COMPACT_PANEL_HEIGHT: u16 = TOKEN_NUMBER_AREA_HEIGHT as u16 + 5;
 const TOKEN_LARGE_PANEL_HEIGHT: u16 = TOKEN_LARGE_NUMBER_AREA_HEIGHT as u16 + 5;
 const TOKEN_FOREGROUND: Color = Color::Cyan;
@@ -885,11 +924,8 @@ fn draw_restore_dialog(frame: &mut Frame, session: &InteractiveSession) {
         .min(backups.len().saturating_sub(visible));
     let end = (start + visible).min(backups.len());
     let mut lines = Vec::new();
-    for (index, backup) in backups.iter().enumerate().take(end).skip(start) {
-        let name = backup
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| backup.display().to_string());
+    for (index, backup_path) in backups.iter().enumerate().take(end).skip(start) {
+        let name = backup::backup_display_name(backup_path);
         let marker = if index == selected { ">" } else { " " };
         let style = if index == selected {
             Style::default()
@@ -903,7 +939,7 @@ fn draw_restore_dialog(frame: &mut Frame, session: &InteractiveSession) {
     }
     lines.push(Line::from(""));
     lines.push(
-        Line::from("Up/Down select  Enter restore  Esc/q cancel")
+        Line::from("Up/Down select  Enter restore  d delete  Esc/q cancel")
             .style(Style::default().fg(Color::Cyan)),
     );
     if let Some(message) = session.message() {
@@ -1123,7 +1159,7 @@ mod tests {
     }
 
     #[test]
-    fn token_number_has_one_blank_line_below_it() {
+    fn token_number_has_two_blank_lines_above_and_below_it() {
         let session = session();
         let lines = render_lines(&session, 80, 30);
         let inner = |row: usize| lines[row].chars().skip(1).take(40).collect::<String>();
@@ -1140,10 +1176,26 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(number_rows, expected_rows);
         assert!(inner(11).trim().is_empty());
-        assert!(inner(12).starts_with("[Right] invest 1"));
-        assert!(inner(12).ends_with("[i] invest all"));
-        assert!(inner(13).starts_with("[Left]  refund 1"));
-        assert!(inner(13).ends_with("[r] refund all"));
+        assert!(inner(12).trim().is_empty());
+        assert!(inner(13).starts_with("[Right] invest 1"));
+        assert!(inner(13).ends_with("[i] invest all"));
+        assert!(inner(14).starts_with("[Left]  refund 1"));
+        assert!(inner(14).ends_with("[r] refund all"));
+    }
+
+    #[test]
+    fn compact_token_number_has_two_blank_lines_above_and_below_it() {
+        let session = session();
+        let lines = render_lines(&session, 40, 30);
+        let inner = |row: usize| lines[row].chars().skip(1).take(21).collect::<String>();
+
+        assert!(inner(4).trim().is_empty());
+        assert!(inner(5).trim().is_empty());
+        assert_eq!(inner(6).trim(), "999990");
+        assert!(inner(7).trim().is_empty());
+        assert!(inner(8).trim().is_empty());
+        assert!(inner(9).starts_with("[Right] invest 1"));
+        assert!(inner(10).starts_with("[Left]  refund 1"));
     }
 
     #[test]
@@ -1309,9 +1361,10 @@ mod tests {
 
         let display = render_lines(&session, 120, 40).join("\n");
         assert!(display.contains("Restore Backup"));
-        assert!(display.contains("profile.bin.200"));
-        assert!(display.contains("profile.bin.100"));
+        assert!(display.contains("[1970-01-01 00:00]  profile.bin.200"));
+        assert!(display.contains("[1970-01-01 00:00]  profile.bin.100"));
         assert!(display.contains("Enter restore"));
+        assert!(display.contains("d delete"));
         assert!(display.contains("Esc/q cancel"));
 
         assert!(!handle_key(
@@ -1330,6 +1383,47 @@ mod tests {
             std::fs::read(session.path()).unwrap(),
             std::fs::read(&older).unwrap()
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restore_dialog_deletes_selected_backup() {
+        let (mut session, dir) = temp_session();
+        let older = write_backup(&session, 100, 1_111);
+        let newer = write_backup(&session, 200, 2_222);
+        session.spend_token().unwrap();
+        let before = session.data().clone();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE)
+        ));
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
+        ));
+        assert!(session.is_restore_dialog_open());
+        assert_eq!(
+            session.restore_dialog_backups().to_vec(),
+            vec![older.clone()]
+        );
+        assert_eq!(session.restore_dialog_selected(), Some(0));
+        assert!(!newer.exists());
+        assert!(older.exists());
+        assert_eq!(session.data(), &before);
+        assert!(session.is_dirty());
+        assert!(session.message().unwrap().contains("Deleted backup"));
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
+        ));
+        assert!(!session.is_restore_dialog_open());
+        assert!(!older.exists());
+        assert!(backup::list_backups(session.path()).unwrap().is_empty());
+        assert_eq!(session.data(), &before);
+        assert!(session.is_dirty());
+        assert!(session.message().unwrap().contains("no backups remain"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

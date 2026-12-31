@@ -149,6 +149,7 @@ Checklist:
 - [ ] Implement additional conversion formats for library use (no convert CLI command).
 - [x] Implement timestamped backup creation.
 - [x] Implement backup listing.
+- [x] Implement selected-backup deletion and date-labelled restore entries.
 - [x] Implement latest-backup restore with exact-byte restoration.
 - [x] Provide interactive backup and restore controls.
 - [x] Implement Windows, macOS, and Linux profile discovery supported by the Java behavior.

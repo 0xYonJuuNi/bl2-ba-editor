@@ -1,9 +1,9 @@
 //! Timestamped profile backups and exact-byte restoration.
 //!
 //! Backups are sibling files named `<profile>.<milliseconds-since-epoch>`.
-//! They can be listed newest-first, and either a selected backup or the newest
-//! backup can replace the profile through an atomic rename while preserving
-//! the profile's permissions.
+//! They can be listed newest-first with UTC date labels, deleted individually,
+//! or used to replace the profile through an atomic rename while preserving the
+//! profile's permissions.
 
 use std::{
     fs,
@@ -11,7 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 
 /// Return the path for a new timestamped backup beside `file`.
 pub fn backup_path(file: &Path) -> Result<PathBuf> {
@@ -66,6 +66,60 @@ pub fn newest_backup(file: &Path) -> Result<PathBuf> {
         .ok_or_else(|| anyhow::anyhow!("No timestamped backup found for {}", file.display()))
 }
 
+/// Return a backup filename prefixed with its bracketed UTC creation date and time.
+///
+/// The timestamp is the numeric suffix used by [`list_backups`]. Invalid or
+/// non-timestamped paths retain their original filename.
+pub fn backup_display_name(backup: &Path) -> String {
+    let name = backup
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| backup.display().to_string());
+    let timestamp = backup
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.rsplit_once('.'))
+        .and_then(|(_, timestamp)| timestamp.parse::<u128>().ok());
+    match timestamp {
+        Some(timestamp) => format!("[{}]  {name}", format_timestamp(timestamp)),
+        None => name,
+    }
+}
+
+fn format_timestamp(timestamp: u128) -> String {
+    let seconds = timestamp / 1_000;
+    let days = seconds / 86_400;
+    let seconds_of_day = seconds % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    let hour = seconds_of_day / 3_600;
+    let minute = (seconds_of_day % 3_600) / 60;
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+}
+
+// Convert days since 1970-01-01 to a Gregorian calendar date. This is the
+// civil-from-days algorithm, expressed with unsigned arithmetic because backup
+// timestamps are non-negative.
+fn civil_from_days(days: u128) -> (u128, u128, u128) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    };
+    if month <= 2 {
+        year += 1;
+    }
+    (year, month, day)
+}
+
 /// Copy the current on-disk profile to a new timestamped backup.
 ///
 /// This does not save or otherwise change the supplied profile.
@@ -84,6 +138,24 @@ pub fn restore_backup(file: &Path, backup: &Path) -> Result<PathBuf> {
         fs::read(backup).with_context(|| format!("Cannot read backup {}", backup.display()))?;
     atomic_write(file, &bytes)
         .with_context(|| format!("Cannot restore profile: {}", file.display()))?;
+    Ok(backup.to_path_buf())
+}
+
+/// Delete a timestamped backup belonging to `file`.
+///
+/// The profile itself is not changed. The returned path identifies the deleted
+/// backup.
+pub fn delete_backup(file: &Path, backup: &Path) -> Result<PathBuf> {
+    ensure!(
+        list_backups(file)?
+            .into_iter()
+            .any(|candidate| candidate == backup),
+        "Backup {} does not belong to profile {}",
+        backup.display(),
+        file.display()
+    );
+    fs::remove_file(backup)
+        .with_context(|| format!("Cannot delete backup {}", backup.display()))?;
     Ok(backup.to_path_buf())
 }
 
