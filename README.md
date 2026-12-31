@@ -1,6 +1,8 @@
 # BL2 Badass Editor
 
-BL2 Badass Editor is an offline, native Borderlands 2 profile editor written in Rust. The interactive comand-line interface is rendered with Ratatui.
+BL2 Badass Editor is an offline, native Borderlands 2 profile editor written in Rust.
+
+It allowed redistribution of earned badass tokens between bonus categories. It, by design, does not support putting arbitrary numbers in any of the categories.
 
 ![BL2 Badass Editor screenshot](screenshot.png)
 
