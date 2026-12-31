@@ -3,7 +3,8 @@
 //! Backups are sibling files named `<profile>.<milliseconds-since-epoch>`.
 //! They can be listed newest-first with UTC date labels, deleted individually,
 //! or used to replace the profile through an atomic rename while preserving the
-//! profile's permissions.
+//! profile's permissions. Restoring an existing profile first preserves its
+//! current bytes in a new backup.
 
 use std::{
     fs,
@@ -19,8 +20,14 @@ pub fn backup_path(file: &Path) -> Result<PathBuf> {
         .file_name()
         .context("Profile path has no filename")?
         .to_string_lossy();
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-    Ok(file.with_file_name(format!("{name}.{stamp}")))
+    let mut stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    loop {
+        let candidate = file.with_file_name(format!("{name}.{stamp}"));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+        stamp = stamp.checked_add(1).context("Backup timestamp overflow")?;
+    }
 }
 
 /// List all timestamped backups for `file`, newest first.
@@ -132,10 +139,15 @@ pub fn create_backup(file: &Path) -> Result<PathBuf> {
 
 /// Restore a selected timestamped backup to `file` using exact bytes.
 ///
-/// The returned path identifies the backup that was restored.
+/// If `file` exists, its current bytes are first copied to a new backup. The
+/// returned path identifies the backup that was restored.
 pub fn restore_backup(file: &Path, backup: &Path) -> Result<PathBuf> {
     let bytes =
         fs::read(backup).with_context(|| format!("Cannot read backup {}", backup.display()))?;
+    if file.exists() {
+        create_backup(file)
+            .with_context(|| format!("Cannot create backup before restoring {}", file.display()))?;
+    }
     atomic_write(file, &bytes)
         .with_context(|| format!("Cannot restore profile: {}", file.display()))?;
     Ok(backup.to_path_buf())

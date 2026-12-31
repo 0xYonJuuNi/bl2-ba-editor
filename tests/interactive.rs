@@ -5,7 +5,7 @@ use std::{
 };
 
 use bl2_ba_editor::{
-    app::{interactive::InteractiveSession, profile},
+    app::{backup, interactive::InteractiveSession, profile},
     profile::{
         container::{compress_profile, decompress_profile},
         data::MAX_BADASS_TOKENS,
@@ -80,6 +80,10 @@ fn spending_and_refunding_do_not_write_until_save() {
 
     session.save().unwrap();
     assert!(!session.is_dirty());
+    let first_save = fs::read(&path).unwrap();
+    let backups = backup::list_backups(&path).unwrap();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read(&backups[0]).unwrap(), original);
     let saved = profile::load_profile(&path).unwrap();
     assert_eq!(saved.data().stats().token_count(0), Some(1));
     assert_eq!(saved.data().badass_tokens(), 999_989);
@@ -93,6 +97,9 @@ fn spending_and_refunding_do_not_write_until_save() {
     let restored = profile::load_profile(&path).unwrap();
     assert_eq!(restored.data().stats().token_count(0), Some(0));
     assert_eq!(restored.data().badass_tokens(), 999_990);
+    let backups = backup::list_backups(&path).unwrap();
+    assert_eq!(backups.len(), 2);
+    assert_eq!(fs::read(&backups[0]).unwrap(), first_save);
 
     fs::remove_dir_all(dir).unwrap();
 }
@@ -114,16 +121,29 @@ fn interactive_backup_and_restore_preserve_bytes_and_reload_state() {
     session.save().unwrap();
     assert_eq!(session.data().stats().token_count(0), Some(1));
     assert_eq!(session.data().badass_tokens(), 999_989);
+    let saved_bytes = fs::read(&path).unwrap();
+    let backups_before_restore = backup::list_backups(&path).unwrap();
+    assert_eq!(backups_before_restore.len(), 2);
+    let newest = backups_before_restore[0].clone();
 
     // This edit is deliberately unsaved when Restore replaces the file.
     session.spend_token().unwrap();
     assert!(session.is_dirty());
     let restored_path = session.restore().unwrap();
-    assert_eq!(restored_path, backup_path);
+    assert_eq!(restored_path, newest);
+    assert_eq!(fs::read(&restored_path).unwrap(), original);
     assert_eq!(fs::read(&path).unwrap(), original);
     assert!(!session.is_dirty());
     assert_eq!(session.data().stats().token_count(0), Some(0));
     assert_eq!(session.data().badass_tokens(), 999_990);
+
+    let backups_after_restore = backup::list_backups(&path).unwrap();
+    assert_eq!(backups_after_restore.len(), 3);
+    let automatic = backups_after_restore
+        .into_iter()
+        .find(|path| !backups_before_restore.contains(path))
+        .unwrap();
+    assert_eq!(fs::read(&automatic).unwrap(), saved_bytes);
 
     let on_disk = profile::load_profile(&path).unwrap();
     assert_eq!(on_disk.data().stats().token_count(0), Some(0));

@@ -40,7 +40,8 @@ space permits; narrow terminals use bold decimal digits. The panel includes **[R
 - **Right** spends one available token on the selected category.
 - **r** refunds all tokens allocated to the selected category.
 - **i** invests all available tokens into the selected category.
-- **s**, **F2**, or **Enter** saves the current distribution to the profile file.
+- **s**, **F2**, or **Enter** saves the current distribution to the profile file and automatically
+  creates a timestamped backup of the current on-disk profile first.
 - **B** creates a timestamped backup of the current on-disk profile.
 - **R** lists all timestamped backups in an overlay with bracketed UTC `YYYY-MM-DD HH:MM` date prefixes.
   Use **Up/Down** to select one, **Enter** to restore it, **d** to delete the selected backup,
@@ -52,10 +53,11 @@ space permits; narrow terminals use bold decimal digits. The panel includes **[R
   fails, the dialog stays open with the error.
 
 Spending, refunding, and navigation only change the in-memory session; they do
-not write the profile. Save writes the current distribution. Backup copies the
-on-disk file without saving unsaved edits. Restore replaces the file with the
-selected backup (or the newest backup with **u**) and reloads the session, so
-unsaved edits are discarded.
+not write the profile. Save writes the current distribution. Every save or
+restore of an existing profile first creates a backup of its on-disk bytes.
+**B** creates an additional backup without saving unsaved edits. Restore replaces
+the file with the selected backup (or the newest backup with **u**) and reloads
+the session, so unsaved edits are discarded.
 
 File-based I/O is used for profile persistence. Interactive mode requires a terminal.
 

@@ -220,8 +220,14 @@ impl InteractiveSession {
 
     /// Write the current distribution to the profile file.
     ///
-    /// The file is not touched by spending, refunding, or navigating.
+    /// The file is not touched by spending, refunding, or navigating. Saving an
+    /// existing profile first creates a timestamped backup of its on-disk bytes.
     pub fn save(&mut self) -> Result<()> {
+        if self.path.exists() {
+            backup::create_backup(&self.path).with_context(|| {
+                format!("Cannot create backup before saving {}", self.path.display())
+            })?;
+        }
         profile::save_profile(&self.path, &self.data, &self.entries)
             .with_context(|| format!("Cannot save profile: {}", self.path.display()))?;
         self.dirty = false;
