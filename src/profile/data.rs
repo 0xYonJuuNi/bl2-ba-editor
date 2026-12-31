@@ -1,7 +1,7 @@
 use super::customizations::ProfileCustomizations;
 use super::stats::{MAX_CATEGORY_TOKENS, ProfileStats, STAT_COUNT, badass_bonus};
 
-pub const MAX_BADASS_TOKENS: u32 = 9_999;
+pub const MAX_BADASS_TOKENS: u32 = 999_999;
 const BONUS_EPSILON: f64 = 1e-9;
 
 #[derive(Debug, Clone, PartialEq)]

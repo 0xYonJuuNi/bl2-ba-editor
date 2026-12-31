@@ -1,8 +1,9 @@
 //! Timestamped profile backups and exact-byte restoration.
 //!
 //! Backups are sibling files named `<profile>.<milliseconds-since-epoch>`.
-//! Restore selects the numerically newest timestamped sibling and replaces the
-//! profile through an atomic rename, preserving the profile's permissions.
+//! They can be listed newest-first, and either a selected backup or the newest
+//! backup can replace the profile through an atomic rename while preserving
+//! the profile's permissions.
 
 use std::{
     fs,
@@ -22,8 +23,8 @@ pub fn backup_path(file: &Path) -> Result<PathBuf> {
     Ok(file.with_file_name(format!("{name}.{stamp}")))
 }
 
-/// Find the backup with the highest numeric timestamp for `file`.
-pub fn newest_backup(file: &Path) -> Result<PathBuf> {
+/// List all timestamped backups for `file`, newest first.
+pub fn list_backups(file: &Path) -> Result<Vec<PathBuf>> {
     let parent = file.parent().unwrap_or_else(|| Path::new("."));
     let name = file
         .file_name()
@@ -31,8 +32,13 @@ pub fn newest_backup(file: &Path) -> Result<PathBuf> {
         .to_string_lossy();
     let prefix = format!("{name}.");
     let mut candidates = Vec::new();
-    for entry in fs::read_dir(parent)? {
+    for entry in fs::read_dir(parent)
+        .with_context(|| format!("Cannot list backups for {}", file.display()))?
+    {
         let path = entry?.path();
+        if !path.is_file() {
+            continue;
+        }
         if let Some(candidate) = path
             .file_name()
             .and_then(|x| x.to_str())
@@ -42,10 +48,21 @@ pub fn newest_backup(file: &Path) -> Result<PathBuf> {
             candidates.push((timestamp, path));
         }
     }
-    candidates.sort_by_key(|(timestamp, _)| *timestamp);
-    candidates
-        .pop()
-        .map(|(_, path)| path)
+    candidates.sort_by(
+        |(left_timestamp, left_path), (right_timestamp, right_path)| {
+            right_timestamp
+                .cmp(left_timestamp)
+                .then_with(|| left_path.cmp(right_path))
+        },
+    );
+    Ok(candidates.into_iter().map(|(_, path)| path).collect())
+}
+
+/// Find the backup with the highest numeric timestamp for `file`.
+pub fn newest_backup(file: &Path) -> Result<PathBuf> {
+    list_backups(file)?
+        .into_iter()
+        .next()
         .ok_or_else(|| anyhow::anyhow!("No timestamped backup found for {}", file.display()))
 }
 
@@ -59,16 +76,23 @@ pub fn create_backup(file: &Path) -> Result<PathBuf> {
     Ok(backup)
 }
 
+/// Restore a selected timestamped backup to `file` using exact bytes.
+///
+/// The returned path identifies the backup that was restored.
+pub fn restore_backup(file: &Path, backup: &Path) -> Result<PathBuf> {
+    let bytes =
+        fs::read(backup).with_context(|| format!("Cannot read backup {}", backup.display()))?;
+    atomic_write(file, &bytes)
+        .with_context(|| format!("Cannot restore profile: {}", file.display()))?;
+    Ok(backup.to_path_buf())
+}
+
 /// Restore the newest timestamped backup to `file` using exact bytes.
 ///
 /// The returned path identifies the backup that was restored.
 pub fn restore_newest(file: &Path) -> Result<PathBuf> {
     let backup = newest_backup(file)?;
-    let bytes =
-        fs::read(&backup).with_context(|| format!("Cannot read backup {}", backup.display()))?;
-    atomic_write(file, &bytes)
-        .with_context(|| format!("Cannot restore profile: {}", file.display()))?;
-    Ok(backup)
+    restore_backup(file, &backup)
 }
 
 /// Replace `path` with `bytes` through a synchronized sibling temporary file.

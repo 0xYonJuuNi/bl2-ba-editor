@@ -38,7 +38,7 @@ fn decoded_stats_keep_exact_category_allocations() {
         data.stats().token_counts(),
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
-    assert_eq!(data.badass_tokens(), 9_990);
+    assert_eq!(data.badass_tokens(), 999_990);
 }
 
 #[test]
@@ -73,12 +73,12 @@ fn adding_and_removing_tokens_spends_and_refunds_the_balance() {
     data.add_bonus_tokens(0, 1).unwrap();
     assert_eq!(data.stats().token_count(0), Some(1));
     assert_eq!(data.stats().values()[0], badass_bonus(1));
-    assert_eq!(data.badass_tokens(), 9_989);
+    assert_eq!(data.badass_tokens(), 999_989);
 
     data.remove_bonus_tokens(0, 1).unwrap();
     assert_eq!(data.stats().token_count(0), Some(0));
     assert_eq!(data.stats().values()[0], badass_bonus(0));
-    assert_eq!(data.badass_tokens(), 9_990);
+    assert_eq!(data.badass_tokens(), 999_990);
 }
 
 #[test]
@@ -89,12 +89,12 @@ fn percentage_add_and_remove_use_the_formula_and_restore_tokens() {
     data.add_bonus(0, increase).unwrap();
     assert_eq!(data.stats().token_count(0), Some(1));
     assert_eq!(data.stats().values()[0], badass_bonus(1));
-    assert_eq!(data.badass_tokens(), 9_989);
+    assert_eq!(data.badass_tokens(), 999_989);
 
     data.remove_bonus(0, increase).unwrap();
     assert_eq!(data.stats().token_count(0), Some(0));
     assert_eq!(data.stats().values()[0], badass_bonus(0));
-    assert_eq!(data.badass_tokens(), 9_990);
+    assert_eq!(data.badass_tokens(), 999_990);
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn invalid_operations_do_not_mutate_the_profile() {
 }
 
 #[test]
-fn available_token_balance_is_capped_at_9999() {
+fn available_token_balance_is_capped_at_999999() {
     let mut data = fixture_data().with_badass_tokens(MAX_BADASS_TOKENS - 1);
 
     data.remove_bonus_tokens(1, 1).unwrap();
@@ -130,7 +130,7 @@ fn available_token_balance_is_capped_at_9999() {
 }
 
 #[test]
-fn profile_codec_rejects_balances_above_9999() {
+fn profile_codec_rejects_balances_above_999999() {
     let mut entries = fixture_entries();
     let token_entry = entries.iter_mut().find(|entry| entry.id == 138).unwrap();
     token_entry.set_value(EntryValue::Int32(MAX_BADASS_TOKENS + 1));

@@ -148,7 +148,7 @@ Checklist:
 - [x] Provide interactive profile editing and token distribution.
 - [ ] Implement additional conversion formats for library use (no convert CLI command).
 - [x] Implement timestamped backup creation.
-- [ ] Implement backup listing.
+- [x] Implement backup listing.
 - [x] Implement latest-backup restore with exact-byte restoration.
 - [x] Provide interactive backup and restore controls.
 - [x] Implement Windows, macOS, and Linux profile discovery supported by the Java behavior.

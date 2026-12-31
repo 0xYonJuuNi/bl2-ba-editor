@@ -31,9 +31,9 @@ tokens are shown in a cyan-accented rounded panel without a background fill on t
 and the 14 categories are shown on the right as larger bordered cards. Cyan accents, muted
 separators, and a pastel-blue selected-card background provide a cohesive visual hierarchy;
 the list scrolls when the terminal is too short to show every card. The token balance uses
-5-row, 6-column seven-segment digits centered in a four-digit field within the widened token panel when
-space permits; narrow terminals use bold decimal digits. The panel includes **Right arrow: invest**
-and **Left arrow: refund** hints. The available balance is capped at 9999 tokens.
+5-row, 5-column seven-segment digits centered in a six-digit field within the widened token panel when
+space permits; narrow terminals use bold decimal digits. The panel includes **[Right] invest 1**,
+**[i] invest all**, **[Left] refund 1**, and **[r] refund all** hints. The available balance is capped at 999999 tokens.
 
 - **Up/Down** selects a category (wrapping at either end).
 - **Left** refunds one token from the selected category.
@@ -41,8 +41,10 @@ and **Left arrow: refund** hints. The available balance is capped at 9999 tokens
 - **r** refunds all tokens allocated to the selected category.
 - **i** invests all available tokens into the selected category.
 - **s**, **F2**, or **Enter** saves the current distribution to the profile file.
-- **b** creates a timestamped backup of the current on-disk profile.
-- **u** restores the newest timestamped backup and reloads the session.
+- **B** creates a timestamped backup of the current on-disk profile.
+- **R** lists all timestamped backups in an overlay. Use **Up/Down** to select one,
+  **Enter** to restore it, and **Esc** or **q** to cancel.
+- **u** restores the newest timestamped backup directly and reloads the session.
 - **q**, **Esc**, or **Ctrl+C** quits. With unsaved changes, the dialog asks
   **“Do you want to save your changes?”**: **y (Yes)** saves and quits, **n (No)**
   quits without saving, and **a** or **Esc (Abort)** returns to editing. If saving
@@ -51,7 +53,8 @@ and **Left arrow: refund** hints. The available balance is capped at 9999 tokens
 Spending, refunding, and navigation only change the in-memory session; they do
 not write the profile. Save writes the current distribution. Backup copies the
 on-disk file without saving unsaved edits. Restore replaces the file with the
-newest backup and reloads the session, so unsaved edits are discarded.
+selected backup (or the newest backup with **u**) and reloads the session, so
+unsaved edits are discarded.
 
 File-based I/O is used for profile persistence. Interactive mode requires a terminal.
 

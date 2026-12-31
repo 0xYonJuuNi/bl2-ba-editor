@@ -26,7 +26,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::Line,
-    widgets::{Block, BorderType, Borders, Paragraph},
+    widgets::{Block, BorderType, Borders, Clear as ClearWidget, Paragraph},
 };
 
 use crate::profile::{data::ProfileData, entry::ProfileEntry, stats::STAT_COUNT};
@@ -35,6 +35,12 @@ use super::{
     backup,
     profile::{self, LoadedProfile, STAT_NAMES},
 };
+
+#[derive(Debug, Clone)]
+struct RestoreDialog {
+    backups: Vec<PathBuf>,
+    selected: usize,
+}
 
 /// Editable state for one interactive profile session.
 #[derive(Debug)]
@@ -45,6 +51,7 @@ pub struct InteractiveSession {
     selected: usize,
     dirty: bool,
     confirming_quit: bool,
+    restore_dialog: Option<RestoreDialog>,
     message: Option<String>,
 }
 
@@ -65,6 +72,7 @@ impl InteractiveSession {
             selected: 0,
             dirty: false,
             confirming_quit: false,
+            restore_dialog: None,
             message: None,
         }
     }
@@ -91,6 +99,21 @@ impl InteractiveSession {
 
     pub fn is_confirming_quit(&self) -> bool {
         self.confirming_quit
+    }
+
+    pub fn is_restore_dialog_open(&self) -> bool {
+        self.restore_dialog.is_some()
+    }
+
+    pub fn restore_dialog_backups(&self) -> &[PathBuf] {
+        self.restore_dialog
+            .as_ref()
+            .map(|dialog| dialog.backups.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn restore_dialog_selected(&self) -> Option<usize> {
+        self.restore_dialog.as_ref().map(|dialog| dialog.selected)
     }
 
     /// Request quitting, requiring confirmation when changes are unsaved.
@@ -217,23 +240,83 @@ impl InteractiveSession {
         Ok(backup)
     }
 
+    /// List backups and open the restore-selection dialog.
+    pub fn show_restore_dialog(&mut self) -> Result<()> {
+        let backups = backup::list_backups(&self.path)?;
+        if backups.is_empty() {
+            self.message = Some("No backups found.".to_string());
+            return Ok(());
+        }
+        self.restore_dialog = Some(RestoreDialog {
+            backups,
+            selected: 0,
+        });
+        self.message = None;
+        Ok(())
+    }
+
+    /// Close the restore dialog without changing the profile or dirty state.
+    pub fn cancel_restore_dialog(&mut self) {
+        self.restore_dialog = None;
+        self.message = Some("Restore cancelled.".to_string());
+    }
+
+    fn select_next_backup(&mut self) {
+        if let Some(dialog) = self.restore_dialog.as_mut()
+            && !dialog.backups.is_empty()
+        {
+            dialog.selected = (dialog.selected + 1) % dialog.backups.len();
+        }
+    }
+
+    fn select_previous_backup(&mut self) {
+        if let Some(dialog) = self.restore_dialog.as_mut()
+            && !dialog.backups.is_empty()
+        {
+            dialog.selected = if dialog.selected == 0 {
+                dialog.backups.len() - 1
+            } else {
+                dialog.selected - 1
+            };
+        }
+    }
+
+    /// Restore the backup currently selected in the restore dialog.
+    pub fn restore_selected_backup(&mut self) -> Result<PathBuf> {
+        let backup = self
+            .restore_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.backups.get(dialog.selected))
+            .cloned()
+            .context("No backup selected")?;
+        let restored = backup::restore_backup(&self.path, &backup)?;
+        self.complete_restore(restored.clone())?;
+        Ok(restored)
+    }
+
     /// Restore the newest timestamped backup and reload the session from disk.
     ///
     /// Restoring replaces the on-disk profile, so any unsaved in-memory changes
     /// are discarded. A successful restore clears the dirty flag.
     pub fn restore(&mut self) -> Result<PathBuf> {
         let restored = backup::restore_newest(&self.path)?;
+        self.complete_restore(restored.clone())?;
+        Ok(restored)
+    }
+
+    fn complete_restore(&mut self, restored: PathBuf) -> Result<()> {
         let loaded = profile::load_profile(&self.path)
             .with_context(|| format!("Cannot reload restored profile: {}", self.path.display()))?;
         self.entries = loaded.entries().to_vec();
         self.data = loaded.data().clone();
         self.dirty = false;
         self.confirming_quit = false;
+        self.restore_dialog = None;
         self.message = Some(format!(
             "Restored from {}; unsaved changes discarded.",
             restored.display()
         ));
-        Ok(restored)
+        Ok(())
     }
 }
 
@@ -313,6 +396,34 @@ fn event_loop<B: Backend>(
 
 /// Handle one key and return true when the session should exit.
 fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
+    if session.is_restore_dialog_open() {
+        return match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                session.select_previous_backup();
+                false
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                session.select_next_backup();
+                false
+            }
+            KeyCode::Enter => {
+                if let Err(error) = session.restore_selected_backup() {
+                    session.set_message(format!("Restore failed: {error:#}"));
+                }
+                false
+            }
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => {
+                session.cancel_restore_dialog();
+                false
+            }
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                session.cancel_restore_dialog();
+                session.request_quit()
+            }
+            _ => false,
+        };
+    }
+
     if session.is_confirming_quit() {
         return match key.code {
             KeyCode::Char('y') | KeyCode::Char('Y') => match session.save() {
@@ -345,9 +456,14 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
                 session.set_message(format!("Cannot spend token: {error:#}"));
             }
         }
-        KeyCode::Char('r') | KeyCode::Char('R') => {
+        KeyCode::Char('r') => {
             if let Err(error) = session.refund_all_tokens() {
                 session.set_message(format!("Cannot refund all tokens: {error:#}"));
+            }
+        }
+        KeyCode::Char('R') => {
+            if let Err(error) = session.show_restore_dialog() {
+                session.set_message(format!("Restore failed: {error:#}"));
             }
         }
         KeyCode::Char('i') | KeyCode::Char('I') => {
@@ -355,7 +471,7 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
                 session.set_message(format!("Cannot invest all tokens: {error:#}"));
             }
         }
-        KeyCode::Char('b') | KeyCode::Char('B') => {
+        KeyCode::Char('B') => {
             if let Err(error) = session.backup() {
                 session.set_message(format!("Backup failed: {error:#}"));
             }
@@ -383,8 +499,8 @@ fn handle_key(session: &mut InteractiveSession, key: KeyEvent) -> bool {
 }
 
 const CATEGORY_CARD_HEIGHT: u16 = 3;
-const TOKEN_DIGIT_COUNT: usize = 4;
-const TOKEN_NUMBER_WIDTH: usize = 6;
+const TOKEN_DIGIT_COUNT: usize = 6;
+const TOKEN_NUMBER_WIDTH: usize = 5;
 const TOKEN_NUMBER_HEIGHT: usize = 5;
 const TOKEN_NUMBER_AREA_HEIGHT: usize = 3;
 const TOKEN_LARGE_NUMBER_AREA_HEIGHT: usize = TOKEN_NUMBER_HEIGHT + 2;
@@ -413,6 +529,9 @@ fn draw(frame: &mut Frame, session: &InteractiveSession) {
     draw_header(frame, chunks[0], session);
     draw_main(frame, chunks[1], session);
     draw_footer(frame, chunks[2], session);
+    if session.is_restore_dialog_open() {
+        draw_restore_dialog(frame, session);
+    }
 }
 
 fn draw_header(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
@@ -439,11 +558,11 @@ fn draw_main(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
     }
 
     let left_width = if area.width >= 80 {
-        32
+        42
     } else if area.width >= 60 {
-        28
+        38
     } else {
-        (area.width / 3).max(1)
+        ((area.width / 3) + 10).min(area.width).max(1)
     };
     let gap = if area.width >= 40 { 2 } else { 0 };
     let chunks = Layout::default()
@@ -464,7 +583,7 @@ fn token_number_text(value: u32) -> String {
 }
 
 fn blank_digit_rows() -> [&'static str; TOKEN_NUMBER_HEIGHT] {
-    ["      "; TOKEN_NUMBER_HEIGHT]
+    ["     "; TOKEN_NUMBER_HEIGHT]
 }
 
 fn large_number_lines(value: u32, max_width: usize) -> Option<Vec<String>> {
@@ -500,16 +619,16 @@ fn large_number_lines(value: u32, max_width: usize) -> Option<Vec<String>> {
 
 fn digit_rows(digit: char) -> [&'static str; TOKEN_NUMBER_HEIGHT] {
     match digit {
-        '0' => ["██████", "█    █", "      ", "█    █", "██████"],
-        '1' => ["     █", "     █", "      ", "     █", "     █"],
-        '2' => [" █████", "     █", " ████ ", "█     ", "█████ "],
-        '3' => [" █████", "     █", " ████ ", "     █", " █████"],
-        '4' => ["█    █", "█    █", " ████ ", "     █", "     █"],
-        '5' => ["█████ ", "█     ", " ████ ", "     █", " █████"],
-        '6' => ["█████ ", "█     ", " ████ ", "█    █", "██████"],
-        '7' => [" █████", "     █", "      ", "     █", "     █"],
-        '8' => ["██████", "█    █", " ████ ", "█    █", "██████"],
-        '9' => ["██████", "█    █", " ████ ", "     █", " █████"],
+        '0' => ["█████", "█   █", "     ", "█   █", "█████"],
+        '1' => ["    █", "    █", "     ", "    █", "    █"],
+        '2' => [" ████", "    █", " ███ ", "█    ", "█████"],
+        '3' => [" ████", "    █", " ███ ", "    █", " ████"],
+        '4' => ["█   █", "█   █", " ███ ", "    █", "    █"],
+        '5' => ["█████", "█    ", " ███ ", "    █", "█████"],
+        '6' => ["█████", "█    ", " ███ ", "█   █", "█████"],
+        '7' => [" ████", "    █", "     ", "    █", "    █"],
+        '8' => ["█████", "█   █", " ███ ", "█   █", "█████"],
+        '9' => ["█████", "█   █", " ███ ", "    █", "█████"],
         _ => unreachable!("token counts contain only decimal digits"),
     }
 }
@@ -524,6 +643,12 @@ fn center_line(text: &str, width: usize) -> String {
         text,
         " ".repeat(right_padding)
     )
+}
+
+fn right_aligned_line(left: &str, right: &str, width: usize) -> String {
+    let text_width = left.chars().count() + right.chars().count();
+    let padding = width.saturating_sub(text_width).max(3);
+    format!("{}{}{}", left, " ".repeat(padding), right)
 }
 
 fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
@@ -552,7 +677,7 @@ fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
         .split(area);
     let token_style = Style::default().fg(TOKEN_FOREGROUND);
     let token_text_style = token_style.add_modifier(Modifier::BOLD);
-    let mut token_lines = vec![Line::from("AVAILABLE BADASS TOKENS").style(token_text_style)];
+    let mut token_lines = vec![Line::from("")];
     let vertical_padding = number_area_height.saturating_sub(number_lines.len()) / 2;
     let remaining = number_area_height.saturating_sub(vertical_padding + number_lines.len());
     for _ in 0..vertical_padding {
@@ -564,13 +689,27 @@ fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
     for _ in 0..remaining {
         token_lines.push(Line::from(""));
     }
-    token_lines.push(Line::from("Right arrow: invest").style(token_style));
-    token_lines.push(Line::from("Left arrow: refund").style(token_style));
+    token_lines.push(
+        Line::from(right_aligned_line(
+            "[Right] invest 1",
+            "[i] invest all",
+            inner_width,
+        ))
+        .style(token_style),
+    );
+    token_lines.push(
+        Line::from(right_aligned_line(
+            "[Left]  refund 1",
+            "[r] refund all",
+            inner_width,
+        ))
+        .style(token_style),
+    );
     let tokens = Paragraph::new(token_lines).style(token_style).block(
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .title(" Tokens ")
+            .title(" Available Badass Tokens ")
             .title_style(token_text_style)
             .border_style(Style::default().fg(TOKEN_FOREGROUND))
             .style(token_style),
@@ -585,11 +724,6 @@ fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
     let accent_style = Style::default()
         .fg(Color::Cyan)
         .add_modifier(Modifier::BOLD);
-    let dirty_style = if session.dirty {
-        Style::default().fg(Color::Yellow)
-    } else {
-        Style::default().fg(MUTED_TEXT)
-    };
     let details = Paragraph::new(vec![
         Line::from("Selected").style(accent_style),
         Line::from(session.selected_name()).style(accent_style),
@@ -600,18 +734,12 @@ fn draw_left(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
             token_counts[session.selected]
         ))
         .style(Style::default().fg(Color::White)),
-        Line::from(if session.dirty {
-            "Unsaved changes"
-        } else {
-            "No unsaved changes"
-        })
-        .style(dirty_style),
     ])
     .block(
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .title(" Details ")
+            .title(" Category Details ")
             .title_style(accent_style)
             .border_style(muted_style),
     );
@@ -693,18 +821,18 @@ fn draw_footer(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
         )
     } else {
         let default_message = if session.dirty {
-            "Unsaved changes: s saves; u restores the file and discards them."
+            "Unsaved changes: s saves; R selects a backup to restore."
         } else {
             ""
         };
         (
             session.message.as_deref().unwrap_or(default_message),
             if session.dirty {
-                "  [s] Save *  [b] Backup  [u] Restore  unsaved"
+                "  [s] Save (unsaved changes)"
             } else {
-                "  [s] Save  [b] Backup  [u] Restore"
+                "  [s] Save"
             },
-            "Up/Down select  Left/Right ±1  r refund all  i invest all  b/u file  q quit",
+            "[Up/Down] select   [Left/Right] ±1   [B] backup   [R] restore   [q] quit",
         )
     };
     let confirming = session.is_confirming_quit();
@@ -731,6 +859,65 @@ fn draw_footer(frame: &mut Frame, area: Rect, session: &InteractiveSession) {
         Line::from(controls).style(controls_style),
     ]);
     frame.render_widget(footer, area);
+}
+
+fn draw_restore_dialog(frame: &mut Frame, session: &InteractiveSession) {
+    let area = frame.area();
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let width = area.width.saturating_sub(4).clamp(1, 80);
+    let height = area.height.saturating_sub(4).clamp(1, 18);
+    let dialog_area = Rect::new(
+        area.x + area.width.saturating_sub(width) / 2,
+        area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(ClearWidget, dialog_area);
+
+    let backups = session.restore_dialog_backups();
+    let selected = session.restore_dialog_selected().unwrap_or(0);
+    let visible = (dialog_area.height.saturating_sub(5) as usize).max(1);
+    let start = selected
+        .saturating_sub(visible / 2)
+        .min(backups.len().saturating_sub(visible));
+    let end = (start + visible).min(backups.len());
+    let mut lines = Vec::new();
+    for (index, backup) in backups.iter().enumerate().take(end).skip(start) {
+        let name = backup
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| backup.display().to_string());
+        let marker = if index == selected { ">" } else { " " };
+        let style = if index == selected {
+            Style::default()
+                .fg(SELECTED_FOREGROUND)
+                .bg(SELECTED_BACKGROUND)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::Gray)
+        };
+        lines.push(Line::from(format!("{marker} {name}")).style(style));
+    }
+    lines.push(Line::from(""));
+    lines.push(
+        Line::from("Up/Down select  Enter restore  Esc/q cancel")
+            .style(Style::default().fg(Color::Cyan)),
+    );
+    if let Some(message) = session.message() {
+        lines.push(Line::from(message).style(Style::default().fg(Color::Yellow)));
+    }
+
+    let dialog = Paragraph::new(lines).block(
+        Block::default()
+            .title(" Restore Backup ")
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(Color::Cyan)),
+    );
+    frame.render_widget(dialog, dialog_area);
 }
 
 #[cfg(test)]
@@ -769,6 +956,16 @@ mod tests {
         (InteractiveSession::from_loaded(&path, &loaded), dir)
     }
 
+    fn write_backup(session: &InteractiveSession, timestamp: u128, tokens: u32) -> PathBuf {
+        let path = session
+            .path()
+            .with_file_name(format!("profile.bin.{timestamp}"));
+        let loaded = profile::load_profile(session.path()).unwrap();
+        let data = loaded.data().clone().with_badass_tokens(tokens);
+        profile::save_profile(&path, &data, loaded.entries()).unwrap();
+        path
+    }
+
     fn render_buffer(
         session: &InteractiveSession,
         width: u16,
@@ -796,39 +993,73 @@ mod tests {
     #[test]
     fn display_contains_tokens_all_categories_and_actions() {
         let session = session();
-        let display = render_lines(&session, 80, 60).join("\n");
+        let display = render_lines(&session, 120, 60).join("\n");
 
         assert!(display.contains("BL2 Badass Editor"));
-        assert!(display.contains("AVAILABLE BADASS TOKENS"));
+        assert!(display.contains("Available Badass Tokens"));
+        assert!(!display.contains("AVAILABLE BADASS TOKENS"));
         assert!(display.contains('█'));
         assert!(display.contains("Selected"));
         assert!(display.contains("Bonus: 0.0%"));
         assert!(display.contains("Invested: 0 token(s)"));
         assert!(display.contains("Save"));
-        assert!(display.contains("Backup"));
-        assert!(display.contains("Restore"));
-        assert!(display.contains("r refund all"));
-        assert!(display.contains("i invest all"));
+        assert!(
+            display.contains(
+                "[Up/Down] select   [Left/Right] ±1   [B] backup   [R] restore   [q] quit"
+            )
+        );
         for name in STAT_NAMES {
             assert!(display.contains(name), "missing category {name}");
         }
     }
 
     #[test]
-    fn token_number_is_centered_in_four_digit_field() {
-        assert_eq!(token_number_text(0), "   0");
-        assert_eq!(token_number_text(10), "  10");
-        assert_eq!(token_number_text(9_999), "9999");
+    fn footer_save_label_and_details_status_are_updated() {
+        let assert_no_details_status = |lines: &[String]| {
+            let details_top = lines
+                .iter()
+                .position(|line| line.contains(" Category Details "))
+                .unwrap();
+            let details = &lines[details_top + 1..=details_top + 5];
+            assert!(details.iter().all(|line| !line.contains("Unsaved changes")));
+            assert!(
+                details
+                    .iter()
+                    .all(|line| !line.contains("No unsaved changes"))
+            );
+        };
+
+        let clean = session();
+        let clean_lines = render_lines(&clean, 80, 60);
+        let clean_display = clean_lines.join("\n");
+        assert!(clean_display.contains("[s] Save"));
+        assert!(!clean_display.contains("[s] Save *"));
+        assert_no_details_status(&clean_lines);
+
+        let mut dirty = session();
+        dirty.spend_token().unwrap();
+        let dirty_lines = render_lines(&dirty, 80, 60);
+        let dirty_display = dirty_lines.join("\n");
+        assert!(dirty_display.contains("[s] Save (unsaved changes)"));
+        assert!(!dirty_display.contains("[s] Save *"));
+        assert_no_details_status(&dirty_lines);
+    }
+
+    #[test]
+    fn token_number_is_centered_in_six_digit_field() {
+        assert_eq!(token_number_text(0), "     0");
+        assert_eq!(token_number_text(10), "    10");
+        assert_eq!(token_number_text(999_999), "999999");
 
         assert_eq!(
-            center_line("10", 26),
-            format!("{}10{}", " ".repeat(12), " ".repeat(12))
+            center_line("10", 40),
+            format!("{}10{}", " ".repeat(19), " ".repeat(19))
         );
-        let centered = center_line(&token_number_text(10), 26);
-        assert_eq!(centered.chars().count(), 26);
+        let centered = center_line(&token_number_text(10), 40);
+        assert_eq!(centered.chars().count(), 40);
         assert_eq!(
             centered,
-            format!("{}{}{}", " ".repeat(11), "  10", " ".repeat(11))
+            format!("{}{}{}", " ".repeat(17), "    10", " ".repeat(17))
         );
     }
 
@@ -840,25 +1071,24 @@ mod tests {
             .clone()
             .with_badass_tokens(crate::profile::data::MAX_BADASS_TOKENS);
         let lines = render_lines(&session, 80, 30);
-        let inner = |row: usize| lines[row].chars().skip(1).take(30).collect::<String>();
+        let inner = |row: usize| lines[row].chars().skip(1).take(40).collect::<String>();
         let actual = (6..=10).map(inner).collect::<Vec<_>>();
-        let expected = large_number_lines(crate::profile::data::MAX_BADASS_TOKENS, 30)
+        let expected = large_number_lines(crate::profile::data::MAX_BADASS_TOKENS, 40)
             .unwrap()
             .iter()
-            .map(|line| center_line(line, 30))
+            .map(|line| center_line(line, 40))
             .collect::<Vec<_>>();
 
         assert_eq!(actual, expected);
     }
 
     #[test]
-    fn token_number_uses_compact_seven_segment_digits() {
-        let lines = large_number_lines(10, 30).unwrap();
+    fn token_number_uses_five_column_seven_segment_digits() {
+        let lines = large_number_lines(10, 35).unwrap();
         assert_eq!(lines.len(), TOKEN_NUMBER_HEIGHT);
-        assert!(lines.iter().all(|line| line.chars().count() == 27));
-        assert!(large_number_lines(9_999, 30).is_some());
-        assert!(large_number_lines(9_999, 27).is_some());
-        assert!(large_number_lines(9_999, 26).is_none());
+        assert!(lines.iter().all(|line| line.chars().count() == 35));
+        assert!(large_number_lines(999_999, 35).is_some());
+        assert!(large_number_lines(999_999, 34).is_none());
         assert!(large_number_lines(u32::MAX, 10).is_none());
 
         for digit in '0'..='9' {
@@ -872,23 +1102,23 @@ mod tests {
 
         assert_eq!(
             digit_rows('0'),
-            ["██████", "█    █", "      ", "█    █", "██████"]
+            ["█████", "█   █", "     ", "█   █", "█████"]
         );
         assert_eq!(
             digit_rows('1'),
-            ["     █", "     █", "      ", "     █", "     █"]
+            ["    █", "    █", "     ", "    █", "    █"]
         );
         assert_eq!(
             digit_rows('4'),
-            ["█    █", "█    █", " ████ ", "     █", "     █"]
+            ["█   █", "█   █", " ███ ", "    █", "    █"]
         );
         assert_eq!(
             digit_rows('7'),
-            [" █████", "     █", "      ", "     █", "     █"]
+            [" ████", "    █", "     ", "    █", "    █"]
         );
         assert_eq!(
             digit_rows('8'),
-            ["██████", "█    █", " ████ ", "█    █", "██████"]
+            ["█████", "█   █", " ███ ", "█   █", "█████"]
         );
     }
 
@@ -896,22 +1126,24 @@ mod tests {
     fn token_number_has_one_blank_line_below_it() {
         let session = session();
         let lines = render_lines(&session, 80, 30);
-        let inner = |row: usize| lines[row].chars().skip(1).take(30).collect::<String>();
+        let inner = |row: usize| lines[row].chars().skip(1).take(40).collect::<String>();
 
-        assert!(inner(4).contains("AVAILABLE BADASS TOKENS"));
+        assert!(inner(4).trim().is_empty());
         assert!(inner(5).trim().is_empty());
         let number_rows = (6..=10)
             .map(|row| inner(row).trim().to_string())
             .collect::<Vec<_>>();
-        let expected_rows = large_number_lines(session.data().badass_tokens(), 30)
+        let expected_rows = large_number_lines(session.data().badass_tokens(), 40)
             .unwrap()
             .iter()
             .map(|line| line.trim().to_string())
             .collect::<Vec<_>>();
         assert_eq!(number_rows, expected_rows);
         assert!(inner(11).trim().is_empty());
-        assert!(inner(12).contains("Right arrow: invest"));
-        assert!(inner(13).contains("Left arrow: refund"));
+        assert!(inner(12).starts_with("[Right] invest 1"));
+        assert!(inner(12).ends_with("[i] invest all"));
+        assert!(inner(13).starts_with("[Left]  refund 1"));
+        assert!(inner(13).ends_with("[r] refund all"));
     }
 
     #[test]
@@ -924,8 +1156,8 @@ mod tests {
         assert!(lines.iter().any(|line| line.contains('╭')));
 
         let buffer = render_buffer(&initial, 80, 24);
-        assert_eq!(buffer[(31, 3)].symbol(), "╮");
-        assert_eq!(buffer[(34, 3)].symbol(), "┌");
+        assert_eq!(buffer[(41, 3)].symbol(), "╮");
+        assert_eq!(buffer[(44, 3)].symbol(), "┌");
         assert_eq!(buffer[(0, 1)].fg, MUTED_TEXT);
         assert_eq!(buffer[(0, 23)].fg, MUTED_TEXT);
         assert!(
@@ -972,12 +1204,12 @@ mod tests {
             &mut session,
             KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)
         ));
-        assert_eq!(session.data().badass_tokens(), 9_989);
+        assert_eq!(session.data().badass_tokens(), 999_989);
         assert!(!handle_key(
             &mut session,
             KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)
         ));
-        assert_eq!(session.data().badass_tokens(), 9_990);
+        assert_eq!(session.data().badass_tokens(), 999_990);
     }
 
     #[test]
@@ -992,7 +1224,7 @@ mod tests {
         ));
         assert_eq!(session.data().stats().token_count(1), Some(0));
         assert_eq!(session.data().stats().token_count(0), Some(0));
-        assert_eq!(session.data().badass_tokens(), 9_991);
+        assert_eq!(session.data().badass_tokens(), 999_991);
         assert!(session.is_dirty());
 
         let after_refund = session.data().clone();
@@ -1007,7 +1239,7 @@ mod tests {
             &mut session,
             KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE)
         ));
-        assert_eq!(session.data().stats().token_count(1), Some(9_991));
+        assert_eq!(session.data().stats().token_count(1), Some(999_991));
         assert_eq!(session.data().stats().token_count(0), Some(0));
         assert_eq!(session.data().badass_tokens(), 0);
 
@@ -1036,7 +1268,104 @@ mod tests {
         ));
         assert_eq!(session.data(), &before);
         assert!(!session.is_dirty());
-        assert!(session.message().unwrap().contains("maximum of 9999"));
+        assert!(session.message().unwrap().contains("maximum of 999999"));
+    }
+
+    #[test]
+    fn backup_key_is_uppercase_b() {
+        let (mut session, dir) = temp_session();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE)
+        ));
+        assert!(backup::list_backups(session.path()).unwrap().is_empty());
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('B'), KeyModifiers::NONE)
+        ));
+        assert_eq!(backup::list_backups(session.path()).unwrap().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restore_dialog_lists_backups_and_restores_selected() {
+        let (mut session, dir) = temp_session();
+        let older = write_backup(&session, 100, 1_111);
+        let newer = write_backup(&session, 200, 2_222);
+        session.spend_token().unwrap();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE)
+        ));
+        assert!(session.is_restore_dialog_open());
+        assert_eq!(
+            session.restore_dialog_backups().to_vec(),
+            vec![newer.clone(), older.clone()]
+        );
+        assert_eq!(session.restore_dialog_selected(), Some(0));
+
+        let display = render_lines(&session, 120, 40).join("\n");
+        assert!(display.contains("Restore Backup"));
+        assert!(display.contains("profile.bin.200"));
+        assert!(display.contains("profile.bin.100"));
+        assert!(display.contains("Enter restore"));
+        assert!(display.contains("Esc/q cancel"));
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)
+        ));
+        assert_eq!(session.restore_dialog_selected(), Some(1));
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)
+        ));
+        assert!(!session.is_restore_dialog_open());
+        assert!(!session.is_dirty());
+        assert_eq!(session.data().badass_tokens(), 1_111);
+        assert_eq!(
+            std::fs::read(session.path()).unwrap(),
+            std::fs::read(&older).unwrap()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restore_dialog_can_be_cancelled_without_losing_changes() {
+        let (mut session, dir) = temp_session();
+        write_backup(&session, 100, 1_111);
+        session.spend_token().unwrap();
+        let before = session.data().clone();
+
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE)
+        ));
+        assert!(session.is_restore_dialog_open());
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)
+        ));
+        assert!(!session.is_restore_dialog_open());
+        assert_eq!(session.data(), &before);
+        assert!(session.is_dirty());
+        assert!(session.message().unwrap().contains("cancelled"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restore_dialog_reports_when_no_backups_exist() {
+        let (mut session, dir) = temp_session();
+        assert!(!handle_key(
+            &mut session,
+            KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE)
+        ));
+        assert!(!session.is_restore_dialog_open());
+        assert!(session.message().unwrap().contains("No backups found"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1125,7 +1454,7 @@ mod tests {
 
         let saved = profile::load_profile(&path).unwrap();
         assert_eq!(saved.data().stats().token_count(0), Some(1));
-        assert_eq!(saved.data().badass_tokens(), 9_989);
+        assert_eq!(saved.data().badass_tokens(), 999_989);
 
         std::fs::remove_dir_all(dir).unwrap();
     }

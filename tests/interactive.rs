@@ -55,13 +55,13 @@ fn spending_and_refunding_change_the_selected_category_and_balance() {
     session.spend_token().unwrap();
     assert_eq!(session.data().stats().token_count(0), Some(1));
     assert_eq!(session.data().stats().values()[0], badass_bonus(1));
-    assert_eq!(session.data().badass_tokens(), 9_989);
+    assert_eq!(session.data().badass_tokens(), 999_989);
     assert!(session.is_dirty());
 
     session.refund_token().unwrap();
     assert_eq!(session.data().stats().token_count(0), Some(0));
     assert_eq!(session.data().stats().values()[0], badass_bonus(0));
-    assert_eq!(session.data().badass_tokens(), 9_990);
+    assert_eq!(session.data().badass_tokens(), 999_990);
 }
 
 #[test]
@@ -78,17 +78,17 @@ fn spending_and_refunding_do_not_write_until_save() {
     assert!(!session.is_dirty());
     let saved = profile::load_profile(&path).unwrap();
     assert_eq!(saved.data().stats().token_count(0), Some(1));
-    assert_eq!(saved.data().badass_tokens(), 9_989);
+    assert_eq!(saved.data().badass_tokens(), 999_989);
 
     session.refund_token().unwrap();
     let still_saved = profile::load_profile(&path).unwrap();
     assert_eq!(still_saved.data().stats().token_count(0), Some(1));
-    assert_eq!(still_saved.data().badass_tokens(), 9_989);
+    assert_eq!(still_saved.data().badass_tokens(), 999_989);
 
     session.save().unwrap();
     let restored = profile::load_profile(&path).unwrap();
     assert_eq!(restored.data().stats().token_count(0), Some(0));
-    assert_eq!(restored.data().badass_tokens(), 9_990);
+    assert_eq!(restored.data().badass_tokens(), 999_990);
 
     fs::remove_dir_all(dir).unwrap();
 }
@@ -109,7 +109,7 @@ fn interactive_backup_and_restore_preserve_bytes_and_reload_state() {
 
     session.save().unwrap();
     assert_eq!(session.data().stats().token_count(0), Some(1));
-    assert_eq!(session.data().badass_tokens(), 9_989);
+    assert_eq!(session.data().badass_tokens(), 999_989);
 
     // This edit is deliberately unsaved when Restore replaces the file.
     session.spend_token().unwrap();
@@ -119,11 +119,11 @@ fn interactive_backup_and_restore_preserve_bytes_and_reload_state() {
     assert_eq!(fs::read(&path).unwrap(), original);
     assert!(!session.is_dirty());
     assert_eq!(session.data().stats().token_count(0), Some(0));
-    assert_eq!(session.data().badass_tokens(), 9_990);
+    assert_eq!(session.data().badass_tokens(), 999_990);
 
     let on_disk = profile::load_profile(&path).unwrap();
     assert_eq!(on_disk.data().stats().token_count(0), Some(0));
-    assert_eq!(on_disk.data().badass_tokens(), 9_990);
+    assert_eq!(on_disk.data().badass_tokens(), 999_990);
 
     fs::remove_dir_all(dir).unwrap();
 }
